@@ -8,17 +8,17 @@ on:
 jobs:
   run-monitor:
     runs-on: ubuntu-latest
-
-    # 🔑 ESSA É A CHAVE: Força todo o ambiente do GitHub a rodar no Node 24
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    permissions:
+      contents: write
 
     steps:
     - name: Checkout do código
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v5          # ✅ Node 24 nativo
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Configurar o Node.js
-      uses: actions/setup-node@v4.2.0
+      uses: actions/setup-node@v5        # ✅ Node 24 nativo
       with:
         node-version: '24'
 
