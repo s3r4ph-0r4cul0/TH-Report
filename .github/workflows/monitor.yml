@@ -1,13 +1,17 @@
 name: Monitor Threat Intel Blog (Node.js)
 
 on:
+  workflow_dispatch:
   schedule:
-    - cron: '0 */4 * * *' # Roda a cada 4 horas
-  workflow_dispatch: # Permite rodar manualmente com o botão no painel
+    - cron: '0 */4 * * *'
 
 jobs:
   run-monitor:
     runs-on: ubuntu-latest
+
+    # Injeta a variável global exigida pelo GitHub para adotar o Node 24 imediatamente
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
     steps:
     - name: Checkout do código
@@ -16,7 +20,7 @@ jobs:
     - name: Configurar o Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: '24' # <-- Atualizado para a versão 24 exigida
 
     - name: Instalar dependências
       run: npm install
