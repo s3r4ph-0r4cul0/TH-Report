@@ -9,12 +9,14 @@ jobs:
   run-monitor:
     runs-on: ubuntu-latest
 
+    # 🔑 ESSA É A CHAVE: Força todo o ambiente do GitHub a rodar no Node 24
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
     steps:
-    # Atualizado internamente para suportar o Node 24 de forma nativa
     - name: Checkout do código
       uses: actions/checkout@v4.2.2
 
-    # Configura o Node 24 diretamente para o seu script monitor.js
     - name: Configurar o Node.js
       uses: actions/setup-node@v4.2.0
       with:
