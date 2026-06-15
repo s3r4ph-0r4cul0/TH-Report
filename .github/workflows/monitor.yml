@@ -1,0 +1,36 @@
+name: Monitor Threat Intel Blog (Node.js)
+
+on:
+  schedule:
+    - cron: '0 */4 * * *' # Roda a cada 4 horas
+  workflow_dispatch: # Permite rodar manualmente com o botão no painel
+
+jobs:
+  run-monitor:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout do código
+      uses: actions/checkout@v4
+
+    - name: Configurar o Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Instalar dependências
+      run: npm install
+
+    - name: Executar o Monitor em JS
+      env:
+        WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+        WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
+      run: node monitor.js
+
+    - name: Salvar estado (Commit do arquivo JSON)
+      run: |
+        git config --global user.name "GitHub Action Bot"
+        git config --global user.email "action@github.com"
+        git add last_report.json
+        git commit -m "Atualizando o estado do último relatório [skip ci]" || echo "Sem mudanças para commitar"
+        git push
