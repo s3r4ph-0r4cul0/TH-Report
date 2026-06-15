@@ -1,9 +1,9 @@
 name: Monitor Threat Intel Blog (Node.js)
 
 on:
+  workflow_dispatch:
   schedule:
-    - cron: '0 */4 * * *' # Roda a cada 4 horas
-  workflow_dispatch: # Permite rodar manualmente com o botão no painel
+    - cron: '0 */4 * * *'
 
 jobs:
   run-monitor:
