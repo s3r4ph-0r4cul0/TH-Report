@@ -37,4 +37,5 @@ jobs:
         git config --global user.email "action@github.com"
         git add last_report.json
         git commit -m "Atualizando o estado do último relatório [skip ci]" || echo "Sem mudanças para commitar"
-        git push
+        git pull --rebase origin main
+        git push origin main

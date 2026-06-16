@@ -25,44 +25,28 @@ async function enviarWhatsapp(texto) {
     const resposta = await axios.get(url);
     if (resposta.status === 200) {
       console.log("✅ Notificação enviada com sucesso ao WhatsApp!");
+      return true;
     }
   } catch (error) {
     console.error("❌ Erro ao enviar mensagem para o WhatsApp:", error.message);
   }
+  return false;
 }
 
-async function buscarUltimoReport() {
+async function buscarFeed() {
   try {
     console.log("🌐 Conectando e lendo o FeedBurner...");
     const feed = await parser.parseURL(URL_RSS);
-    
-    if (feed.items && feed.items.length > 0) {
-      // Pega o primeiro item da lista (o mais recente)
-      const ultimoPost = feed.items[0];
-      console.log(`📡 Último post encontrado no feed: "${ultimoPost.title}"`);
-      
-      return {
-        titulo: ultimoPost.title,
-        url: ultimoPost.link
-      };
-    }
-    
-    return null;
+    return feed.items || [];
   } catch (error) {
     console.error("❌ Erro ao processar o Feed RSS:", error.message);
-    return null;
+    return [];
   }
 }
 
 async function main() {
   console.log("🔍 Iniciando o monitor de Threat Intel...");
-  const novoReport = await buscarUltimoReport();
-
-  if (!novoReport) {
-    console.log("⚠️ Nenhum relatório pôde ser extraído do feed.");
-    return;
-  }
-
+  
   let ultimoGravado = {};
 
   // Lê o histórico local se ele existir
@@ -71,23 +55,55 @@ async function main() {
       const dadosAntigos = fs.readFileSync(DB_FILE, 'utf-8');
       ultimoGravado = JSON.parse(dadosAntigos);
     } catch (e) {
-      console.log("Arquivo de histórico vazio, iniciando um novo.");
+      console.log("⚠️ Arquivo de histórico corrompido ou vazio, iniciando um novo.");
     }
   }
 
-  // Compara se o link do post mais novo é diferente do que guardamos antes
-  if (novoReport.url !== ultimoGravado.url) {
-    console.log("🆕 Novo relatório detectado! Preparando envio...");
-    
-    const mensagem = `🚨 *Novo Report de Threat Intel (Google)* 🚨\n\n*Título:* ${novoReport.titulo}\n\n*Link:* ${novoReport.url}`;
+  const feedItems = await buscarFeed();
 
-    await enviarWhatsapp(mensagem);
+  if (feedItems.length === 0) {
+    console.log("⚠️ Nenhum relatório pôde ser extraído do feed.");
+    return;
+  }
 
-    // Atualiza o arquivo JSON para não repetir o alerta na próxima vez
-    fs.writeFileSync(DB_FILE, JSON.stringify(novoReport, null, 2));
-    console.log("💾 Histórico local atualizado em last_report.json");
-  } else {
+  // Identifica quais relatórios são novos comparando as URLs
+  const indexUltimoGravado = feedItems.findIndex(item => item.link === ultimoGravado.url);
+  let novosPosts = [];
+
+  if (indexUltimoGravado === -1) {
+    // Se o estado anterior não for encontrado, processa apenas o post mais novo do feed
+    console.log("ℹ️ Histórico anterior não encontrado no feed. Alertando apenas o post mais recente.");
+    novosPosts = [feedItems[0]];
+  } else if (indexUltimoGravado === 0) {
     console.log("☕ Nenhuma novidade no feed. O último relatório já foi enviado anteriormente.");
+    return;
+  } else {
+    // Coleta todos os posts novos que estão antes do indexUltimoGravado no feed
+    novosPosts = feedItems.slice(0, indexUltimoGravado);
+  }
+
+  // Inverte para notificar do post mais antigo para o mais recente
+  novosPosts.reverse();
+  console.log(`🆕 ${novosPosts.length} novo(s) relatório(s) detectado(s)! Preparando envios...`);
+
+  for (const post of novosPosts) {
+    const report = {
+      titulo: post.title,
+      url: post.link
+    };
+    
+    console.log(`📡 Enviando: "${report.titulo}"`);
+    const mensagem = `🚨 *Novo Report de Threat Intel (Google)* 🚨\n\n*Título:* ${report.titulo}\n\n*Link:* ${report.url}`;
+    
+    const sucesso = await enviarWhatsapp(mensagem);
+    if (sucesso) {
+      // Atualiza o arquivo de estado local imediatamente para manter o progresso salvo
+      fs.writeFileSync(DB_FILE, JSON.stringify(report, null, 2));
+      console.log(`💾 Histórico local atualizado: "${report.titulo}"`);
+    } else {
+      console.error("❌ Falha crítica ao enviar notificação. Execução interrompida para evitar perda de alertas.");
+      process.exit(1); // Encerra com erro para falhar o GitHub Actions e alertar o desenvolvedor
+    }
   }
 }
 

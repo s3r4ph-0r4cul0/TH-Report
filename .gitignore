@@ -4,6 +4,7 @@ node_modules/
 # Arquivos de configuração local e chaves secretas
 .env
 .env.local
+.agent/
 
 # Arquivos gerados pelo sistema operacional (opcional, mas boa prática)
 Thumbs.db
