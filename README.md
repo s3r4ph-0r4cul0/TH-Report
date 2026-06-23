@@ -1,8 +1,21 @@
-# Threat Intel Monitor (TH-Report) 🚨
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/00af2779-7116-4d41-9c4e-a4bfa53948c9" alt="Squeak the Cloud Banner" width="700">
+</p>
 
-Este projeto é um monitor automatizado de relatórios de inteligência de ameaças (Threat Intelligence) do Google. Ele consome o feed RSS do Google Threat Intel e envia alertas formatados no WhatsApp do desenvolvedor utilizando o serviço **CallMeBot**.
+<p align="center">
+  <a href="https://github.com/s3r4ph-0r4cul0/SqueakTheCloud/releases"><img src="https://img.shields.io/github/release/s3r4ph-0r4cul0/SqueakTheCloud.svg"></a>
+  <a href="https://github.com/s3r4ph-0r4cul0/SqueakTheCloud/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <a href="https://goreportcard.com/report/github.com/s3r4ph-0r4cul0/SqueakTheCloud"><img src="https://goreportcard.com/badge/github.com/s3r4ph-0r4cul0/SqueakTheCloud"></a>
+  <a href="https://twitter.com/s3r4ph_0r4cul0"><img src="https://img.shields.io/twitter/follow/s3r4ph_0r4cul0.svg?logo=twitter&style=flat&color=1DA1F2"></a>
+</p>
 
-O projeto foi projetado para rodar de forma serverless e autônoma utilizando o **GitHub Actions**.
+<p align="center">
+  <b>Threat Intel Monitor (TH-Report) 🚨</b> Este projeto é um monitor automatizado de relatórios de inteligência de ameaças (Threat Intelligence) do Google. Ele consome o feed RSS do Google Threat Intel e envia alertas formatados no WhatsApp do desenvolvedor utilizando o serviço CallMeBot. 
+</p>
+<p align="center">
+    <b>O projeto foi projetado para rodar de forma serverless e autônoma utilizando o GitHub Actions.</b>
+</p>
+
 
 ---
 
