@@ -24,7 +24,7 @@ def _process_candidate(
     *,
     save_raw: bool = True,
 ) -> tuple[bool, float]:
-    if db.has_url(candidate.url):
+    if db.has_url(candidate.url) or db.has_url(candidate.url.rstrip("/") + "/"):
         return False, 0.0
 
     dl = download_and_extract(
@@ -57,8 +57,8 @@ def _process_candidate(
         malwares=dl.detected_malwares,
         content_type=dl.content_type,
         sha256=dl.sha256,
-        raw_path=str(dl.raw_path) if dl.raw_path else None,
-        extracted_path=str(dl.extracted_path) if dl.extracted_path else None,
+        raw_path=f"data/raw/{dl.raw_path.name}" if dl.raw_path else None,
+        extracted_path=f"data/extracted/{dl.extracted_path.name}" if dl.extracted_path else None,
         analysis=analysis,
         iocs=iocs,
     )

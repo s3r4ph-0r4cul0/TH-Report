@@ -49,7 +49,7 @@ jobs:
           TH_MIN_ALERT_SCORE: "5.0"
         run: |
           if [ "${{ github.event.inputs.mode }}" = "backfill" ]; then
-            th-report backfill --since "${{ github.event.inputs.since || '2025-01-01' }}" --limit 150
+            th-report backfill --since "${{ github.event.inputs.since || '2025-01-01' }}" --limit 300
           else
             th-report monitor --max-alerts 3 --alert-delay 4
           fi

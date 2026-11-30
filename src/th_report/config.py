@@ -13,7 +13,7 @@ except ImportError:  # pragma: no cover - fallback sem python-dotenv
 
 DEFAULT_RSS_URL = "https://feeds.feedburner.com/threatintelligence/pvexyqv7v0v"
 DEFAULT_BLOG_INDEX_URL = "https://cloud.google.com/blog/topics/threat-intelligence"
-DEFAULT_SITEMAP_URL = "https://cloud.google.com/sitemap.xml"
+DEFAULT_SITEMAP_URL = "https://cloud.google.com/transform/sitemapsummary/cloudblog"
 
 
 @dataclass(frozen=True)

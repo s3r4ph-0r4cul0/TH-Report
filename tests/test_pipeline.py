@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from th_report.c2_rules import analyze_c2_relevance
+from th_report.collector import filter_cloudblog_sitemaps
 from th_report.database import ReportDatabase, ReportRecord
 from th_report.downloader import detect_actors_and_malwares, extract_text_from_html, ingest_local_file
 from th_report.ioc_extractor import defang, extract_iocs
@@ -124,6 +125,18 @@ class TestTHReportPipeline(unittest.TestCase):
         self.assertEqual(pub, "2025-10-12")
         self.assertIn("UNC1234", actors)
         self.assertIn("Sliver", malwares)
+
+    def test_cloudblog_sitemap_filter(self) -> None:
+        urls = [
+            "https://cloud.google.com/transform/sitemap/cloudblog/en/2024-12-16/2024-12-31",
+            "https://cloud.google.com/transform/sitemap/cloudblog/en/2025-01-01/2025-01-15",
+            "https://cloud.google.com/transform/sitemap/cloudblog/pt/2025-01-01/2025-01-15",
+            "https://cloud.google.com/transform/sitemap/cloudblog/en/2026-11-16/2026-11-30",
+        ]
+        selected = filter_cloudblog_sitemaps(urls, since_date="2025-01-01", language="en")
+        self.assertEqual(len(selected), 2)
+        self.assertEqual(selected[0][1], "2026-11-16")
+        self.assertEqual(selected[1][1], "2025-01-01")
 
 
 if __name__ == "__main__":

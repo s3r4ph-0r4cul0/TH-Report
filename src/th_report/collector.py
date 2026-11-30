@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin
 
@@ -25,6 +25,12 @@ except ImportError:  # pragma: no cover
     BeautifulSoup = None
 
 
+RE_CLOUDBLOG_SITEMAP = re.compile(
+    r"/sitemap/cloudblog/([a-z\-]+)/(\d{4}-\d{2}-\d{2})/(\d{4}-\d{2}-\d{2})",
+    re.IGNORECASE,
+)
+
+
 @dataclass
 class FeedCandidate:
     title: str
@@ -34,20 +40,47 @@ class FeedCandidate:
     tags: list[str] = field(default_factory=list)
 
 
+def normalize_url(url: str) -> str:
+    return url.strip().split("#")[0].split("?")[0].rstrip("/")
+
+
 def _normalize_date(raw_date: str | None) -> str | None:
     if not raw_date:
         return None
     raw_date = raw_date.strip()
-    # ISO-8601
     m = re.match(r"(\d{4}-\d{2}-\d{2})", raw_date)
     if m:
         return m.group(1)
-    # RFC-2822 (comum em RSS)
     try:
         dt = parsedate_to_datetime(raw_date)
         return dt.astimezone(timezone.utc).strftime("%Y-%m-%d")
     except Exception:
         return raw_date[:10]
+
+
+def filter_cloudblog_sitemaps(
+    sitemap_urls: list[str],
+    *,
+    since_date: str = "2025-01-01",
+    language: str = "en",
+) -> list[tuple[str, str | None]]:
+    """Filtra sub-sitemaps quinzenais do Google Cloud Blog por idioma e janela >= since_date."""
+    selected: list[tuple[str, str | None]] = []
+    for loc in sitemap_urls:
+        m = RE_CLOUDBLOG_SITEMAP.search(loc)
+        if m:
+            lang, start_d, end_d = m.group(1).lower(), m.group(2), m.group(3)
+            if lang != language.lower():
+                continue
+            if end_d < since_date:
+                continue
+            selected.append((loc, start_d))
+        else:
+            # Sitemap genérico (não-cloudblog)
+            selected.append((loc, None))
+    # Mais recentes primeiro para priorizar o recorte atual
+    selected.sort(key=lambda item: item[1] or "9999-99-99", reverse=True)
+    return selected
 
 
 def fetch_rss_candidates(rss_url: str, timeout: int = 30, user_agent: str = "TH-Report/2.0") -> list[FeedCandidate]:
@@ -56,7 +89,7 @@ def fetch_rss_candidates(rss_url: str, timeout: int = 30, user_agent: str = "TH-
         feed = feedparser.parse(rss_url, agent=user_agent)
         items: list[FeedCandidate] = []
         for entry in feed.entries:
-            link = (entry.get("link") or "").strip()
+            link = normalize_url(entry.get("link") or "")
             if not link:
                 continue
             tags = [t.get("term", "") for t in entry.get("tags", []) if t.get("term")]
@@ -81,7 +114,7 @@ def fetch_rss_candidates(rss_url: str, timeout: int = 30, user_agent: str = "TH-
     items = []
     for item in root.findall(".//item"):
         title = (item.findtext("title") or "Sem título").strip()
-        link = (item.findtext("link") or "").strip()
+        link = normalize_url(item.findtext("link") or "")
         pub = _normalize_date(item.findtext("pubDate"))
         tags = [c.text.strip() for c in item.findall("category") if c.text]
         if link:
@@ -94,25 +127,27 @@ def discover_historical_urls(
     sitemap_url: str,
     blog_index_url: str,
     since_date: str = "2025-01-01",
-    max_items: int = 200,
+    max_items: int = 300,
     timeout: int = 30,
     user_agent: str = "TH-Report/2.0",
 ) -> list[FeedCandidate]:
     """Descobre URLs históricas de Threat Intelligence a partir de 2025.
 
-    Estratégia em 2 etapas:
-    1. Consulta o sitemap XML do Google Cloud filtrando caminhos `/blog/topics/threat-intelligence/`
-       e `lastmod >= since_date`.
-    2. Complementa raspando links da página índice do tópico Threat Intelligence.
+    Estratégia:
+    1. Lê o sitemapindex do Google Cloud Blog (`transform/sitemapsummary/cloudblog`),
+       filtra apenas os sub-sitemaps `/en/YYYY-MM-DD/YYYY-MM-DD` com data >= since_date
+       e coleta todas as URLs de `/blog/topics/threat-intelligence/`.
+    2. Complementa com links da página índice do tópico se necessário.
     """
     if requests is None:
         raise RuntimeError("Instale `requests` via `pip install -r requirements.txt`.")
 
     discovered: dict[str, FeedCandidate] = {}
     headers = {"User-Agent": user_agent}
+    ns_strip = lambda tag: tag.split("}", 1)[-1]
 
-    def _parse_sitemap(url: str, depth: int = 0) -> None:
-        if depth > 2 or len(discovered) >= max_items:
+    def _parse_urlset(url: str, fallback_date: str | None = None) -> None:
+        if len(discovered) >= max_items:
             return
         try:
             resp = requests.get(url, timeout=timeout, headers=headers)
@@ -121,29 +156,34 @@ def discover_historical_urls(
         except Exception:
             return
 
-        ns_strip = lambda tag: tag.split("}", 1)[-1]
         root_name = ns_strip(root.tag)
-
         if root_name == "sitemapindex":
-            for sm in root:
-                loc = next((c.text.strip() for c in sm if ns_strip(c.tag) == "loc" and c.text), "")
-                if loc and ("blog" in loc.lower() or depth == 0):
-                    _parse_sitemap(loc, depth=depth + 1)
+            raw_locs = [
+                next((c.text.strip() for c in sm if ns_strip(c.tag) == "loc" and c.text), "")
+                for sm in root
+            ]
+            filtered = filter_cloudblog_sitemaps([u for u in raw_locs if u], since_date=since_date)
+            print(f"🗺️  {len(filtered)} sub-sitemap(s) em inglês encontrados desde {since_date}.")
+            for sub_url, period_start in filtered:
+                if len(discovered) >= max_items:
+                    break
+                _parse_urlset(sub_url, fallback_date=period_start)
         elif root_name == "urlset":
             for url_el in root:
                 if len(discovered) >= max_items:
                     break
-                loc = next((c.text.strip() for c in url_el if ns_strip(c.tag) == "loc" and c.text), "")
+                loc_raw = next((c.text.strip() for c in url_el if ns_strip(c.tag) == "loc" and c.text), "")
                 lastmod = next((c.text.strip() for c in url_el if ns_strip(c.tag) == "lastmod" and c.text), None)
+                loc = normalize_url(loc_raw)
                 if "/blog/topics/threat-intelligence/" not in loc:
                     continue
-                if loc.rstrip("/").endswith("/threat-intelligence"):
+                if loc.endswith("/threat-intelligence"):
                     continue
-                norm_date = _normalize_date(lastmod)
+                norm_date = _normalize_date(lastmod) or fallback_date
                 if norm_date and norm_date < since_date:
                     continue
                 if loc not in discovered:
-                    slug_title = loc.rstrip("/").split("/")[-1].replace("-", " ").title()
+                    slug_title = loc.split("/")[-1].replace("-", " ").title()
                     discovered[loc] = FeedCandidate(
                         title=slug_title,
                         url=loc,
@@ -151,26 +191,25 @@ def discover_historical_urls(
                         source="google-ti-backfill",
                     )
 
-    _parse_sitemap(sitemap_url)
+    _parse_urlset(sitemap_url)
 
-    # Complementa com a página índice do blog caso o sitemap omita URLs recentes
+    # Complementa com a página índice do blog caso o sitemap omita URLs muito recentes
     if len(discovered) < max_items and BeautifulSoup is not None:
         try:
             resp = requests.get(blog_index_url, timeout=timeout, headers=headers)
             resp.raise_for_status()
             soup = BeautifulSoup(resp.text, "html.parser")
             for a in soup.find_all("a", href=True):
-                href = urljoin(blog_index_url, a["href"])
+                href = normalize_url(urljoin(blog_index_url, a["href"]))
                 if "/blog/topics/threat-intelligence/" not in href:
                     continue
-                clean_href = href.split("#")[0].split("?")[0]
-                if clean_href.rstrip("/").endswith("/threat-intelligence"):
+                if href.endswith("/threat-intelligence"):
                     continue
-                if clean_href not in discovered:
-                    title = a.get_text(" ", strip=True) or clean_href.rstrip("/").split("/")[-1].replace("-", " ").title()
-                    discovered[clean_href] = FeedCandidate(
+                if href not in discovered:
+                    title = a.get_text(" ", strip=True) or href.split("/")[-1].replace("-", " ").title()
+                    discovered[href] = FeedCandidate(
                         title=title,
-                        url=clean_href,
+                        url=href,
                         published_at=None,
                         source="google-ti-index",
                     )
