@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 from .c2_rules import analyze_c2_relevance
@@ -71,6 +72,7 @@ def _process_candidate(
 
 
 def cmd_monitor(args: argparse.Namespace, settings: Settings, db: ReportDatabase) -> int:
+    was_empty = db.count_reports() == 0
     print(f"🌐 Lendo feed RSS: {settings.rss_url}")
     candidates = fetch_rss_candidates(
         settings.rss_url,
@@ -102,8 +104,23 @@ def cmd_monitor(args: argparse.Namespace, settings: Settings, db: ReportDatabase
         print(f"☕ Nenhum relatório novo acima do score mínimo de alerta ({min_alert}).")
         return 0
 
+    # Na primeira execução com banco vazio, evita rajada no CallMeBot:
+    # marca os mais antigos como já processados e alerta apenas o(s) mais recente(s).
+    if was_empty and len(pending) > args.max_alerts:
+        older = pending[: -args.max_alerts]
+        for row in older:
+            db.mark_notified(row["id"])
+        pending = pending[-args.max_alerts :]
+        print(
+            f"ℹ️ Primeira carga detectada: {len(older)} relatório(s) antigos marcados no SQLite "
+            f"sem flood; enviando os {len(pending)} alerta(s) mais recentes."
+        )
+    elif len(pending) > args.max_alerts:
+        pending = pending[: args.max_alerts]
+        print(f"ℹ️ Limitando envios desta rodada a {args.max_alerts} alerta(s) (restante segue no próximo ciclo).")
+
     print(f"📡 Preparando {len(pending)} alerta(s) C2 para WhatsApp...")
-    for row in pending:
+    for idx, row in enumerate(pending):
         msg = format_whatsapp_alert(row)
         if args.dry_run:
             print("\n--- DRY RUN WHATSAPP ---")
@@ -120,6 +137,8 @@ def cmd_monitor(args: argparse.Namespace, settings: Settings, db: ReportDatabase
         if ok:
             db.mark_notified(row["id"])
             print(f"✅ Alerta enviado: {row['title']}")
+            if idx < len(pending) - 1:
+                time.sleep(args.alert_delay)
         else:
             print(f"❌ Falha ao enviar alerta para: {row['title']}", file=sys.stderr)
             return 1
@@ -215,6 +234,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_mon.add_argument("--no-notify", action="store_true", help="Apenas coleta e salva no SQLite.")
     p_mon.add_argument("--no-raw", action="store_true", help="Não salva HTML/PDF bruto em data/raw/.")
     p_mon.add_argument("--min-alert-score", type=float, default=None, help="Score mínimo de C2 para notificar.")
+    p_mon.add_argument("--max-alerts", type=int, default=3, help="Máximo de alertas WhatsApp por execução (evita rate-limit).")
+    p_mon.add_argument("--alert-delay", type=float, default=4.0, help="Pausa em segundos entre envios ao CallMeBot.")
 
     p_bf = sub.add_parser("backfill", help="Coleta histórica de relatórios desde 2025.")
     p_bf.add_argument("--since", default="2025-01-01", help="Data inicial YYYY-MM-DD (padrão: 2025-01-01).")

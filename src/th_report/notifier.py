@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from urllib.parse import quote_plus
+import sys
+import time
+from urllib.parse import quote
 
 try:
     import requests
@@ -11,8 +13,8 @@ except ImportError:  # pragma: no cover
     requests = None
 
 
-def format_whatsapp_alert(report_row: dict, max_snippets: int = 3, max_chars: int = 1600) -> str:
-    """Formata alerta com título, actor, score de C2, frameworks/ATT&CK e 2-3 trechos."""
+def format_whatsapp_alert(report_row: dict, max_snippets: int = 2, max_chars: int = 1100) -> str:
+    """Formata alerta com título, actor, score de C2, frameworks/ATT&CK e 2 trechos."""
     title = report_row.get("title", "Sem título")
     url = report_row.get("url", "")
     score = report_row.get("c2_score", 0.0)
@@ -42,8 +44,8 @@ def format_whatsapp_alert(report_row: dict, max_snippets: int = 3, max_chars: in
         term = m.get("matched_term", "C2")
         page = f" (p.{m['page']})" if m.get("page") else ""
         snippet = m.get("snippet", "").strip()
-        if len(snippet) > 190:
-            snippet = snippet[:187].rstrip() + "..."
+        if len(snippet) > 150:
+            snippet = snippet[:147].rstrip() + "..."
         lines.append(f"{idx}. [{term}{page}] \"{snippet}\"")
 
     if not mentions:
@@ -53,7 +55,8 @@ def format_whatsapp_alert(report_row: dict, max_snippets: int = 3, max_chars: in
     message = "\n".join(lines)
 
     if len(message) > max_chars:
-        message = message[: max_chars - 30].rstrip() + f"...\n\n*Link:* {url}"
+        suffix = f"...\n\n*Link:* {url}"
+        message = message[: max(100, max_chars - len(suffix))].rstrip() + suffix
     return message
 
 
@@ -63,13 +66,35 @@ def send_whatsapp_message(
     text: str,
     *,
     timeout: int = 30,
+    max_retries: int = 3,
+    backoff_seconds: float = 5.0,
 ) -> bool:
     if not phone or not api_key:
         raise ValueError("WHATSAPP_PHONE e WHATSAPP_API_KEY são obrigatórios para enviar alertas.")
     if requests is None:
         raise RuntimeError("Instale `requests` via `pip install -r requirements.txt`.")
 
-    encoded = quote_plus(text)
+    encoded = quote(text, safe="")
     url = f"https://api.callmebot.com/whatsapp.php?phone={phone}&text={encoded}&apikey={api_key}"
-    resp = requests.get(url, timeout=timeout)
-    return resp.status_code == 200
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            resp = requests.get(url, timeout=timeout)
+            if resp.status_code == 200:
+                return True
+            preview = (resp.text or "").strip().replace("\n", " ")[:180]
+            print(
+                f"⚠️ CallMeBot HTTP {resp.status_code} (tentativa {attempt}/{max_retries}): {preview}",
+                file=sys.stderr,
+            )
+        except Exception as exc:
+            print(
+                f"⚠️ Erro de rede no CallMeBot (tentativa {attempt}/{max_retries}): {exc}",
+                file=sys.stderr,
+            )
+
+        if attempt < max_retries:
+            wait_s = backoff_seconds * attempt
+            time.sleep(wait_s)
+
+    return False

@@ -119,6 +119,10 @@ class ReportDatabase:
             row = conn.execute("SELECT 1 FROM reports WHERE sha256 = ?", (sha256,)).fetchone()
             return row is not None
 
+    def count_reports(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0])
+
     def upsert_report(self, rec: ReportRecord) -> bool:
         """Insere relatório, menções C2 e IOCs. Retorna False se duplicado por URL ou SHA-256."""
         if self.has_url(rec.url) or (rec.sha256 and self.has_sha256(rec.sha256)):
