@@ -1,7 +1,20 @@
-name: Monitor Threat Intel Blog (Node.js)
+name: Monitor Threat Intel C2 (Python)
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Modo de execução (monitor ou backfill)"
+        required: false
+        default: "monitor"
+        type: choice
+        options:
+          - monitor
+          - backfill
+      since:
+        description: "Data inicial para backfill (YYYY-MM-DD)"
+        required: false
+        default: "2025-01-01"
   schedule:
     - cron: '0 */4 * * *'
 
@@ -12,30 +25,51 @@ jobs:
       contents: write
 
     steps:
-    - name: Checkout do código
-      uses: actions/checkout@v5          # ✅ Node 24 nativo
-      with:
-        token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Checkout do código
+        uses: actions/checkout@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
-    - name: Configurar o Node.js
-      uses: actions/setup-node@v5        # ✅ Node 24 nativo
-      with:
-        node-version: '24'
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
 
-    - name: Instalar dependências
-      run: npm install
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e . --no-deps
 
-    - name: Executar o Monitor em JS
-      env:
-        WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
-        WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
-      run: node monitor.js
+      - name: Executar TH-Report
+        env:
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
+          TH_MIN_ALERT_SCORE: "5.0"
+        run: |
+          if [ "${{ github.event.inputs.mode }}" = "backfill" ]; then
+            th-report backfill --since "${{ github.event.inputs.since || '2025-01-01' }}" --limit 150
+          else
+            th-report monitor
+          fi
 
-    - name: Salvar estado (Commit do arquivo JSON)
-      run: |
-        git config --global user.name "GitHub Action Bot"
-        git config --global user.email "action@github.com"
-        git add last_report.json
-        git commit -m "Atualizando o estado do último relatório [skip ci]" || echo "Sem mudanças para commitar"
-        git pull --rebase origin main
-        git push origin main
+      - name: Publicar arquivos brutos (HTML/PDF) como Artifact (não versionados no Git)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: th-report-raw-${{ github.run_id }}
+          path: data/raw/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Salvar SQLite e textos extraídos no repositório
+        run: |
+          git config --global user.name "GitHub Action Bot"
+          git config --global user.email "action@github.com"
+          mkdir -p data/extracted
+          [ -e data/th_report.db ] && git add data/th_report.db
+          git add data/extracted/ || true
+          git commit -m "Atualizando base C2 (SQLite + textos extraídos) [skip ci]" || echo "Sem mudanças para commitar"
+          git pull --rebase origin main
+          git push origin main

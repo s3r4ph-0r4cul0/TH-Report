@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "th-report"
+version = "2.0.0"
+description = "Coletor, filtro de C2, extrator de IOCs e notificador WhatsApp para relatórios de Threat Intelligence."
+requires-python = ">=3.11"
+dependencies = [
+    "requests>=2.32.0",
+    "feedparser>=6.0.11",
+    "beautifulsoup4>=4.12.3",
+    "pypdf>=5.0.0",
+    "ioc-finder>=7.4.0",
+    "python-dotenv>=1.0.1",
+]
+
+[project.scripts]
+th-report = "th_report.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
