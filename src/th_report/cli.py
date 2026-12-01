@@ -9,10 +9,15 @@ import time
 from pathlib import Path
 
 from .c2_rules import analyze_c2_relevance
-from .collector import FeedCandidate, discover_historical_urls, fetch_rss_candidates
+from .collector import (
+    FeedCandidate,
+    discover_historical_urls,
+    discover_microsoft_wp_posts,
+    fetch_rss_candidates,
+)
 from .config import Settings
 from .database import ReportDatabase, ReportRecord
-from .downloader import download_and_extract, ingest_local_file
+from .downloader import download_and_extract, extract_from_inline_html, ingest_local_file
 from .ioc_extractor import extract_iocs
 from .notifier import format_whatsapp_alert, send_whatsapp_message
 
@@ -27,15 +32,27 @@ def _process_candidate(
     if db.has_url(candidate.url) or db.has_url(candidate.url.rstrip("/") + "/"):
         return False, 0.0
 
-    dl = download_and_extract(
-        candidate.url,
-        settings.raw_dir,
-        settings.extracted_dir,
-        timeout=settings.request_timeout,
-        user_agent=settings.user_agent,
-        save_raw=save_raw,
-        extra_tags=candidate.tags,
-    )
+    if candidate.html_content:
+        dl = extract_from_inline_html(
+            candidate.url,
+            candidate.html_content,
+            settings.raw_dir,
+            settings.extracted_dir,
+            title=candidate.title,
+            published_at=candidate.published_at,
+            save_raw=save_raw,
+            extra_tags=candidate.tags,
+        )
+    else:
+        dl = download_and_extract(
+            candidate.url,
+            settings.raw_dir,
+            settings.extracted_dir,
+            timeout=settings.request_timeout,
+            user_agent=settings.user_agent,
+            save_raw=save_raw,
+            extra_tags=candidate.tags,
+        )
 
     if db.has_sha256(dl.sha256):
         print(f"↩️  Duplicado por SHA-256 ignorado: {candidate.url}")
@@ -73,19 +90,44 @@ def _process_candidate(
 
 def cmd_monitor(args: argparse.Namespace, settings: Settings, db: ReportDatabase) -> int:
     was_empty = db.count_reports() == 0
-    print(f"🌐 Lendo feed RSS: {settings.rss_url}")
-    candidates = fetch_rss_candidates(
-        settings.rss_url,
-        timeout=settings.request_timeout,
-        user_agent=settings.user_agent,
-    )
+    candidates: list[FeedCandidate] = []
+    source_filter = getattr(args, "source", "all")
+
+    if source_filter in {"all", "google"}:
+        print(f"🌐 Lendo RSS Google TI: {settings.rss_url}")
+        try:
+            candidates.extend(
+                fetch_rss_candidates(
+                    settings.rss_url,
+                    timeout=settings.request_timeout,
+                    user_agent=settings.user_agent,
+                    source="google-ti-rss",
+                )
+            )
+        except Exception as exc:
+            print(f"⚠️ Erro lendo RSS Google TI: {exc}", file=sys.stderr)
+
+    if source_filter in {"all", "microsoft"}:
+        print(f"🌐 Lendo RSS Microsoft TI: {settings.ms_rss_url}")
+        try:
+            candidates.extend(
+                fetch_rss_candidates(
+                    settings.ms_rss_url,
+                    timeout=settings.request_timeout,
+                    user_agent=settings.user_agent,
+                    source="microsoft-ti-rss",
+                )
+            )
+        except Exception as exc:
+            print(f"⚠️ Erro lendo RSS Microsoft TI: {exc}", file=sys.stderr)
+
     if not candidates:
-        print("⚠️ Nenhum item retornado pelo RSS.")
+        print("⚠️ Nenhum item retornado pelos feeds RSS.")
         return 0
 
-    # Processa do mais antigo para o mais recente
+    candidates.sort(key=lambda c: c.published_at or "0000-00-00")
     new_count = 0
-    for cand in reversed(candidates):
+    for cand in candidates:
         try:
             inserted, _ = _process_candidate(cand, db, settings, save_raw=not args.no_raw)
             if inserted:
@@ -147,16 +189,36 @@ def cmd_monitor(args: argparse.Namespace, settings: Settings, db: ReportDatabase
 
 
 def cmd_backfill(args: argparse.Namespace, settings: Settings, db: ReportDatabase) -> int:
-    print(f"🔎 Descobrindo relatórios históricos desde {args.since} (máx. {args.limit})...")
-    candidates = discover_historical_urls(
-        sitemap_url=settings.sitemap_url,
-        blog_index_url=settings.blog_index_url,
-        since_date=args.since,
-        max_items=args.limit,
-        timeout=settings.request_timeout,
-        user_agent=settings.user_agent,
-    )
-    print(f"📚 {len(candidates)} URL(s) candidatas descobertas.")
+    source_filter = getattr(args, "source", "all")
+    candidates: list[FeedCandidate] = []
+
+    if source_filter in {"all", "google"}:
+        print(f"🔎 Descobrindo relatórios Google TI desde {args.since} (máx. {args.limit})...")
+        google_cands = discover_historical_urls(
+            sitemap_url=settings.sitemap_url,
+            blog_index_url=settings.blog_index_url,
+            since_date=args.since,
+            max_items=args.limit,
+            timeout=settings.request_timeout,
+            user_agent=settings.user_agent,
+        )
+        print(f"📚 Google TI: {len(google_cands)} URL(s) descobertas.")
+        candidates.extend(google_cands)
+
+    if source_filter in {"all", "microsoft"}:
+        print(f"🔎 Descobrindo relatórios Microsoft TI (WP API topic={settings.ms_wp_topic_id}) desde {args.since}...")
+        ms_cands = discover_microsoft_wp_posts(
+            api_url=settings.ms_wp_api_url,
+            topic_id=settings.ms_wp_topic_id,
+            since_date=args.since,
+            max_items=args.limit,
+            timeout=settings.request_timeout,
+            user_agent=settings.user_agent,
+        )
+        print(f"📚 Microsoft TI: {len(ms_cands)} relatório(s) descobertos.")
+        candidates.extend(ms_cands)
+
+    print(f"📚 Total de {len(candidates)} candidato(s) para processar.")
 
     inserted_total = 0
     for cand in candidates:
@@ -230,6 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_mon = sub.add_parser("monitor", help="Executa monitoramento contínuo via RSS + alerta WhatsApp.")
+    p_mon.add_argument("--source", choices=["all", "google", "microsoft"], default="all", help="Fonte(s) a consultar.")
     p_mon.add_argument("--dry-run", action="store_true", help="Imprime alertas sem enviar ao WhatsApp.")
     p_mon.add_argument("--no-notify", action="store_true", help="Apenas coleta e salva no SQLite.")
     p_mon.add_argument("--no-raw", action="store_true", help="Não salva HTML/PDF bruto em data/raw/.")
@@ -238,8 +301,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_mon.add_argument("--alert-delay", type=float, default=4.0, help="Pausa em segundos entre envios ao CallMeBot.")
 
     p_bf = sub.add_parser("backfill", help="Coleta histórica de relatórios desde 2025.")
+    p_bf.add_argument("--source", choices=["all", "google", "microsoft"], default="all", help="Fonte(s) do backfill.")
     p_bf.add_argument("--since", default="2025-01-01", help="Data inicial YYYY-MM-DD (padrão: 2025-01-01).")
-    p_bf.add_argument("--limit", type=int, default=150, help="Limite máximo de URLs por execução.")
+    p_bf.add_argument("--limit", type=int, default=150, help="Limite máximo de URLs por fonte.")
     p_bf.add_argument("--no-raw", action="store_true", help="Não salva HTML/PDF bruto em data/raw/.")
     p_bf.add_argument(
         "--mark-notified",

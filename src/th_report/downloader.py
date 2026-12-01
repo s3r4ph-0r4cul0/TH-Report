@@ -26,15 +26,20 @@ except ImportError:  # pragma: no cover
     PdfReader = None
 
 
-# Padrões de nomenclatura de Threat Actors (Mandiant / Google TI / CrowdStrike / Microsoft)
+# Padrões de nomenclatura de Threat Actors (Mandiant / Google TI / Microsoft Weather Taxonomy)
 RE_ACTOR_PATTERNS = [
     re.compile(r"\b(?:APT|UNC|FIN)\d{1,4}\b"),
     re.compile(r"\bTEMP\.[A-Za-z0-9_]+\b"),
+    re.compile(r"\bStorm-\d{4}\b", re.IGNORECASE),
     re.compile(
-        r"\b(?:Lazarus|Kimsuky|Sandworm|Turla|Cozy\s+Bear|Fancy\s+Bear|Volt\s+Typhoon|"
-        r"Salt\s+Typhoon|Flax\s+Typhoon|Midnight\s+Blizzard|Scattered\s+Spider|"
-        r"ShinyHunters|MuddyWater|OilRig|Charming\s+Kitten|Mustang\s+Panda|"
-        r"Equation\s+Group|Gamaredon|Koi\s+Loader|Storm-\d{4})\b",
+        r"\b(?:Volt|Salt|Flax|Silk|Brass|Charcoal|Violet|Vanguard|Storm)\s+Typhoon\b|"
+        r"\b(?:Midnight|Forest|Star|Secret|Aqua|Cadet|Seashell)\s+Blizzard\b|"
+        r"\b(?:Peach|Mint|Cotton|Hazel|Mango|Pink|Lemon)\s+Sandstorm\b|"
+        r"\b(?:Octo|Lace|Vanilla|Sangria|Periwinkle|Storm)\s+Tempest\b|"
+        r"\b(?:Emerald|Sapphire|Diamond|Onyx|Citrine|Ruby|Moonstone|Jade)\s+Sleet\b|"
+        r"\b(?:Lazarus|Kimsuky|Sandworm|Turla|Cozy\s+Bear|Fancy\s+Bear|"
+        r"Scattered\s+Spider|ShinyHunters|MuddyWater|OilRig|Charming\s+Kitten|"
+        r"Mustang\s+Panda|Equation\s+Group|Gamaredon|COLDRIVER|Koi\s+Loader)\b",
         re.IGNORECASE,
     ),
 ]
@@ -228,6 +233,49 @@ def download_and_extract(
         detected_malwares=malwares,
         inferred_title=inferred_title,
         inferred_date=inferred_date,
+    )
+
+
+def extract_from_inline_html(
+    url: str,
+    html_content: str,
+    raw_dir: Path,
+    extracted_dir: Path,
+    *,
+    title: str | None = None,
+    published_at: str | None = None,
+    save_raw: bool = True,
+    extra_tags: list[str] | None = None,
+) -> DownloadedReport:
+    """Processa HTML já entregue por API (ex.: WordPress `content.rendered`), sem boilerplate de sidebar."""
+    raw_bytes = html_content.encode("utf-8")
+    sha256 = compute_sha256(raw_bytes)
+    report_id = make_report_id(url)
+    clean_text, html_title, html_date = extract_text_from_html(html_content)
+
+    raw_path: Path | None = None
+    if save_raw:
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        raw_path = raw_dir / f"{report_id}.html"
+        raw_path.write_bytes(raw_bytes)
+
+    extracted_dir.mkdir(parents=True, exist_ok=True)
+    extracted_path = extracted_dir / f"{report_id}.txt"
+    extracted_path.write_text(clean_text, encoding="utf-8")
+
+    actors, malwares = detect_actors_and_malwares(clean_text, extra_tags=extra_tags)
+    return DownloadedReport(
+        report_id=report_id,
+        content_type="html",
+        raw_bytes=raw_bytes,
+        sha256=sha256,
+        clean_text=clean_text,
+        raw_path=raw_path,
+        extracted_path=extracted_path,
+        detected_actors=actors,
+        detected_malwares=malwares,
+        inferred_title=title or html_title,
+        inferred_date=published_at or html_date,
     )
 
 

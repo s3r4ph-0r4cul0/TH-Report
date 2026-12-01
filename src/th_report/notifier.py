@@ -19,6 +19,8 @@ def format_whatsapp_alert(report_row: dict, max_snippets: int = 2, max_chars: in
     url = report_row.get("url", "")
     score = report_row.get("c2_score", 0.0)
     published = report_row.get("published_at") or "N/D"
+    source = report_row.get("source") or "ti"
+    source_label = "Microsoft TI" if "microsoft" in source.lower() else ("Google TI" if "google" in source.lower() else source)
 
     actors = json.loads(report_row.get("actors_json") or "[]")
     frameworks = json.loads(report_row.get("matched_frameworks_json") or "[]")
@@ -30,7 +32,7 @@ def format_whatsapp_alert(report_row: dict, max_snippets: int = 2, max_chars: in
     tech_str = ", ".join(techniques[:5]) if techniques else "N/D"
 
     lines = [
-        "🚨 *TH-Report | Alerta C2* 🚨",
+        f"🚨 *TH-Report | {source_label} (C2)* 🚨",
         f"*Título:* {title}",
         f"*Data:* {published} | *Score C2:* {score:.1f}",
         f"*Actors:* {actor_str}",

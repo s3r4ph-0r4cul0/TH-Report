@@ -1,12 +1,12 @@
 # TH-Report v2 — Coletor e Triagem de Threat Intel (Foco em C2)
 
-Monitor e pipeline de coleta de relatórios de Threat Intelligence (Google Cloud TI / Mandiant e relatórios locais) voltado para o estudo da arquitetura de **Command & Control (C2)** (2025–2027).
+Monitor e pipeline de coleta **multi-fonte** de relatórios de Threat Intelligence (**Google Cloud TI / Mandiant**, **Microsoft Threat Intelligence** e relatórios locais) voltado para o estudo da arquitetura de **Command & Control (C2)** (2025–2027).
 
 ## O que mudou na v2 (Python 3)
 
-1. **Coleta + Backfill Histórico (2025 → hoje):**
-   - `monitor`: consome o feed RSS a cada 4h no GitHub Actions.
-   - `backfill`: descobre URLs históricas via sitemap/índice do Google Cloud Threat Intelligence desde `2025-01-01`.
+1. **Coleta Multi-Fonte + Backfill Histórico (2025 → hoje):**
+   - `monitor`: consome os feeds RSS do **Google TI** e da **Microsoft TI** a cada 4h no GitHub Actions (`--source all|google|microsoft`).
+   - `backfill`: descobre relatórios históricos desde `2025-01-01` via sitemap quinzenal do Google Cloud Blog **+** WordPress REST API oficial da Microsoft TI (`topic=3687`, com conteúdo limpo sem sidebar).
    - `ingest-local`: ingere PDFs, HTMLs e TXTs baixados manualmente.
 2. **Filtro Inteligente de C2 por Pontuação (Score):**
    - Combina **termos C2** (`command and control`, `C&C`, `beacon`, `callback`, `implant`, `redirector`, `staging server`, `teamserver`), **frameworks** (`Cobalt Strike`, `Sliver`, `Havoc`, `Brute Ratel`, `Mythic`, `AdaptixC2`, etc.), **MITRE ATT&CK TA0011** (`T1071`, `T1573`, `T1102`, `T1090`, `T1095`, `T1572`, etc.) e **protocolos**.

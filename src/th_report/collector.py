@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as html_lib
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -38,6 +39,7 @@ class FeedCandidate:
     published_at: str | None = None
     source: str = "google-ti"
     tags: list[str] = field(default_factory=list)
+    html_content: str | None = None
 
 
 def normalize_url(url: str) -> str:
@@ -83,8 +85,14 @@ def filter_cloudblog_sitemaps(
     return selected
 
 
-def fetch_rss_candidates(rss_url: str, timeout: int = 30, user_agent: str = "TH-Report/2.0") -> list[FeedCandidate]:
-    """Lê o feed RSS do Google Cloud Threat Intelligence (FeedBurner)."""
+def fetch_rss_candidates(
+    rss_url: str,
+    timeout: int = 30,
+    user_agent: str = "TH-Report/2.0",
+    *,
+    source: str = "google-ti-rss",
+) -> list[FeedCandidate]:
+    """Lê um feed RSS (Google Cloud TI, Microsoft TI ou outro feed compatível)."""
     if feedparser is not None:
         feed = feedparser.parse(rss_url, agent=user_agent)
         items: list[FeedCandidate] = []
@@ -96,10 +104,10 @@ def fetch_rss_candidates(rss_url: str, timeout: int = 30, user_agent: str = "TH-
             pub = _normalize_date(entry.get("published") or entry.get("updated"))
             items.append(
                 FeedCandidate(
-                    title=(entry.get("title") or "Sem título").strip(),
+                    title=html_lib.unescape((entry.get("title") or "Sem título").strip()),
                     url=link,
                     published_at=pub,
-                    source="google-ti-rss",
+                    source=source,
                     tags=tags,
                 )
             )
@@ -113,13 +121,83 @@ def fetch_rss_candidates(rss_url: str, timeout: int = 30, user_agent: str = "TH-
     root = ET.fromstring(resp.content)
     items = []
     for item in root.findall(".//item"):
-        title = (item.findtext("title") or "Sem título").strip()
+        title = html_lib.unescape((item.findtext("title") or "Sem título").strip())
         link = normalize_url(item.findtext("link") or "")
         pub = _normalize_date(item.findtext("pubDate"))
         tags = [c.text.strip() for c in item.findall("category") if c.text]
         if link:
-            items.append(FeedCandidate(title=title, url=link, published_at=pub, source="google-ti-rss", tags=tags))
+            items.append(FeedCandidate(title=title, url=link, published_at=pub, source=source, tags=tags))
     return items
+
+
+def parse_microsoft_wp_posts(posts_json: list[dict], *, source: str = "microsoft-ti-wp") -> list[FeedCandidate]:
+    """Converte o JSON da WordPress REST API da Microsoft em FeedCandidates limpos."""
+    candidates: list[FeedCandidate] = []
+    for post in posts_json:
+        if not isinstance(post, dict):
+            continue
+        link = normalize_url(str(post.get("link") or ""))
+        if not link:
+            continue
+        raw_title = (post.get("title") or {}).get("rendered") or "Sem título"
+        title = html_lib.unescape(re.sub(r"<[^>]+>", "", str(raw_title)).strip())
+        pub = _normalize_date(post.get("date_gmt") or post.get("date"))
+        content_html = (post.get("content") or {}).get("rendered")
+        candidates.append(
+            FeedCandidate(
+                title=title,
+                url=link,
+                published_at=pub,
+                source=source,
+                html_content=str(content_html) if content_html else None,
+            )
+        )
+    return candidates
+
+
+def discover_microsoft_wp_posts(
+    *,
+    api_url: str,
+    topic_id: int = 3687,
+    since_date: str = "2025-01-01",
+    max_items: int = 200,
+    per_page: int = 50,
+    timeout: int = 30,
+    user_agent: str = "TH-Report/2.0",
+) -> list[FeedCandidate]:
+    """Coleta relatórios históricos da Microsoft Threat Intelligence via WordPress REST API."""
+    if requests is None:
+        raise RuntimeError("Instale `requests` via `pip install -r requirements.txt`.")
+
+    discovered: dict[str, FeedCandidate] = {}
+    headers = {"User-Agent": user_agent}
+    after_iso = f"{since_date}T00:00:00"
+    page = 1
+    total_pages = 1
+
+    while page <= total_pages and len(discovered) < max_items:
+        params = {
+            "topic": topic_id,
+            "after": after_iso,
+            "per_page": min(per_page, max_items - len(discovered)),
+            "page": page,
+            "_fields": "id,date,date_gmt,link,title,content",
+        }
+        resp = requests.get(api_url, params=params, timeout=timeout, headers=headers)
+        if resp.status_code == 400:
+            break
+        resp.raise_for_status()
+        total_pages = int(resp.headers.get("X-WP-TotalPages", "1"))
+        batch = parse_microsoft_wp_posts(resp.json(), source="microsoft-ti-wp")
+        if not batch:
+            break
+        for cand in batch:
+            discovered.setdefault(cand.url, cand)
+        page += 1
+
+    results = list(discovered.values())
+    results.sort(key=lambda c: c.published_at or "9999-99-99", reverse=True)
+    return results[:max_items]
 
 
 def discover_historical_urls(

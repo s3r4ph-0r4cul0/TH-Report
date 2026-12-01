@@ -10,9 +10,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from th_report.c2_rules import analyze_c2_relevance
-from th_report.collector import filter_cloudblog_sitemaps
+from th_report.collector import filter_cloudblog_sitemaps, parse_microsoft_wp_posts
 from th_report.database import ReportDatabase, ReportRecord
-from th_report.downloader import detect_actors_and_malwares, extract_text_from_html, ingest_local_file
+from th_report.downloader import (
+    detect_actors_and_malwares,
+    extract_from_inline_html,
+    extract_text_from_html,
+    ingest_local_file,
+)
 from th_report.ioc_extractor import defang, extract_iocs
 from th_report.notifier import format_whatsapp_alert
 
@@ -137,6 +142,44 @@ class TestTHReportPipeline(unittest.TestCase):
         self.assertEqual(len(selected), 2)
         self.assertEqual(selected[0][1], "2026-11-16")
         self.assertEqual(selected[1][1], "2025-01-01")
+
+    def test_microsoft_wp_api_parsing_and_inline_extraction(self) -> None:
+        sample_wp = [
+            {
+                "id": 151158,
+                "date_gmt": "2026-11-25T18:09:06",
+                "link": "https://www.microsoft.com/en-us/security/blog/2026/11/25/silk-typhoon-c2/",
+                "title": {"rendered": "Silk Typhoon &amp; Storm-0558 C2 Analysis"},
+                "content": {
+                    "rendered": (
+                        "<p>Silk Typhoon and Peach Sandstorm deployed a Cobalt Strike beacon "
+                        "communicating via HTTPS (T1071.001) behind a reverse proxy. "
+                        "See https://learn.microsoft.com/security and hxxps://c2[.]evil-ms[.]xyz/sync</p>"
+                    )
+                },
+            }
+        ]
+        cands = parse_microsoft_wp_posts(sample_wp)
+        self.assertEqual(len(cands), 1)
+        self.assertEqual(cands[0].title, "Silk Typhoon & Storm-0558 C2 Analysis")
+        self.assertEqual(cands[0].published_at, "2026-11-25")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            dl = extract_from_inline_html(
+                cands[0].url,
+                cands[0].html_content or "",
+                t / "raw",
+                t / "extracted",
+                title=cands[0].title,
+                published_at=cands[0].published_at,
+            )
+            self.assertIn("Silk Typhoon", dl.detected_actors)
+            self.assertIn("Peach Sandstorm", dl.detected_actors)
+            iocs = extract_iocs(dl.clean_text)
+            vals = {i.value_defanged for i in iocs}
+            self.assertIn("hxxps://c2[.]evil-ms[.]xyz/sync", vals)
+            self.assertNotIn("learn[.]microsoft[.]com", vals)
 
 
 if __name__ == "__main__":

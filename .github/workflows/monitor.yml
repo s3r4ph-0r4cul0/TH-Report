@@ -15,6 +15,15 @@ on:
         description: "Data inicial para backfill (YYYY-MM-DD)"
         required: false
         default: "2025-01-01"
+      source:
+        description: "Fonte(s) de coleta (all, google ou microsoft)"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - google
+          - microsoft
   schedule:
     - cron: '0 */4 * * *'
 
@@ -48,10 +57,11 @@ jobs:
           WHATSAPP_API_KEY: ${{ secrets.WHATSAPP_API_KEY }}
           TH_MIN_ALERT_SCORE: "5.0"
         run: |
+          SOURCE="${{ github.event.inputs.source || 'all' }}"
           if [ "${{ github.event.inputs.mode }}" = "backfill" ]; then
-            th-report backfill --since "${{ github.event.inputs.since || '2025-01-01' }}" --limit 300
+            th-report backfill --source "$SOURCE" --since "${{ github.event.inputs.since || '2025-01-01' }}" --limit 300
           else
-            th-report monitor --max-alerts 3 --alert-delay 4
+            th-report monitor --source "$SOURCE" --max-alerts 3 --alert-delay 4
           fi
 
       - name: Publicar arquivos brutos (HTML/PDF) como Artifact (não versionados no Git)
