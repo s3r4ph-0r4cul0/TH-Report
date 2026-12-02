@@ -1,0 +1,4 @@
+November 29
+6 min read
+Defending against ARTEX with Microsoft Perception
+ARTEX attacks at machine speed. See how Microsoft Perception turns one threat article into exposure checks, detections, and prioritized fixes.
