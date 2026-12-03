@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import html as html_lib
 import re
+import urllib.request
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -39,7 +40,7 @@ RE_ACTOR_PATTERNS = [
         r"\b(?:Emerald|Sapphire|Diamond|Onyx|Citrine|Ruby|Moonstone|Jade)\s+Sleet\b|"
         r"\b(?:Lazarus|Kimsuky|Sandworm|Turla|Cozy\s+Bear|Fancy\s+Bear|"
         r"Scattered\s+Spider|ShinyHunters|MuddyWater|OilRig|Charming\s+Kitten|"
-        r"Mustang\s+Panda|Equation\s+Group|Gamaredon|COLDRIVER|Koi\s+Loader)\b",
+        r"Mustang\s+Panda|Equation\s+Group|Gamaredon|COLDRIVER|Koi\s+Loader|Shadow\s+Ledger)\b",
         re.IGNORECASE,
     ),
 ]
@@ -49,8 +50,8 @@ RE_MALWARE_PATTERNS = [
     re.compile(
         r"\b(?:Cobalt\s+Strike|Sliver|Havoc|Brute\s+Ratel|Mythic|AdaptixC2|Nighthawk|"
         r"BEACON|SUNBURST|BRICKSTORM|GULP|SOAPHound|QakBot|IcedID|Pikabot|DarkGate|"
-        r"Lumma|RedLine|AsyncRAT|Remcos|njRAT|PlugX|ShadowPad|Gh0st\s+RAT|Bumblebee|"
-        r"Latrodectus|SocGholish|Rhadamanthys|XWorm|VenomRAT|Agent\s+Tesla)\b",
+        r"Lumma(?:C2)?|RedLine|AsyncRAT|Remcos|njRAT|PlugX|ShadowPad|Gh0st\s+RAT|Bumblebee|"
+        r"Latrodectus|SocGholish|Rhadamanthys|XWorm|VenomRAT|Agent\s+Tesla|BTMOB)\b",
         re.IGNORECASE,
     ),
 ]
@@ -109,10 +110,18 @@ def extract_text_from_html(raw_html: str) -> tuple[str, str | None, str | None]:
             if time_tag and (time_tag.get("datetime") or time_tag.text.strip()):
                 inferred_date = (time_tag.get("datetime") or time_tag.text).strip()
 
-        for tag in soup(["script", "style", "noscript", "svg", "nav", "footer", "header"]):
+        for tag in soup(["script", "style", "noscript", "svg", "nav", "footer", "header", "aside"]):
             tag.decompose()
+        for noisy in soup.select(".gh-read-next, .read-next, .gh-subscribe, .related-posts, .post-card"):
+            noisy.decompose()
 
-        container = soup.find("article") or soup.find("main") or soup.body or soup
+        container = (
+            soup.select_one(".qx-content, .gh-content")
+            or soup.find("article")
+            or soup.find("main")
+            or soup.body
+            or soup
+        )
         text = container.get_text(separator="\n")
     else:
         title_match = re.search(r"<title[^>]*>(.*?)</title>", raw_html, re.IGNORECASE | re.DOTALL)
@@ -125,7 +134,21 @@ def extract_text_from_html(raw_html: str) -> tuple[str, str | None, str | None]:
         )
         if date_match:
             inferred_date = date_match.group(1).strip()
-        cleaned = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw_html, flags=re.IGNORECASE | re.DOTALL)
+        # Tenta isolar corpo Ghost (.qx-content / .gh-content) quando BeautifulSoup não está instalado
+        body_source = raw_html
+        qx_match = re.search(
+            r'<div[^>]+class=["\'][^"\']*(?:qx-content|gh-content)[^"\']*["\'][^>]*>(.*?)</article>',
+            raw_html,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if qx_match:
+            body_source = qx_match.group(1)
+        cleaned = re.sub(
+            r"<(script|style|noscript|nav|footer|header|aside)[^>]*>.*?</\1>",
+            " ",
+            body_source,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
         cleaned = re.sub(r"<[^>]+>", "\n", cleaned)
         text = html_lib.unescape(cleaned)
 
@@ -178,23 +201,26 @@ def download_and_extract(
     save_raw: bool = True,
     extra_tags: list[str] | None = None,
 ) -> DownloadedReport:
-    if requests is None:
-        raise RuntimeError(
-            "requests não está instalado. Instale as dependências com `pip install -r requirements.txt`."
+    if requests is not None:
+        resp = requests.get(
+            url,
+            timeout=timeout,
+            headers={"User-Agent": user_agent},
+            allow_redirects=True,
         )
+        resp.raise_for_status()
+        raw_bytes = resp.content
+        ctype_header = resp.headers.get("Content-Type", "").lower()
+        html_str_fetched = resp.text
+    else:
+        req = urllib.request.Request(url, headers={"User-Agent": user_agent, "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_bytes = resp.read()
+            ctype_header = (resp.headers.get("Content-Type") or "").lower()
+        html_str_fetched = raw_bytes.decode("utf-8", errors="replace")
 
-    resp = requests.get(
-        url,
-        timeout=timeout,
-        headers={"User-Agent": user_agent},
-        allow_redirects=True,
-    )
-    resp.raise_for_status()
-
-    raw_bytes = resp.content
     sha256 = compute_sha256(raw_bytes)
     report_id = make_report_id(url)
-    ctype_header = resp.headers.get("Content-Type", "").lower()
 
     is_pdf = "application/pdf" in ctype_header or url.lower().endswith(".pdf") or raw_bytes[:4] == b"%PDF"
     inferred_title: str | None = None
@@ -207,8 +233,7 @@ def download_and_extract(
     else:
         content_type = "html"
         ext = ".html"
-        html_str = resp.text
-        clean_text, inferred_title, inferred_date = extract_text_from_html(html_str)
+        clean_text, inferred_title, inferred_date = extract_text_from_html(html_str_fetched)
 
     raw_path: Path | None = None
     if save_raw:

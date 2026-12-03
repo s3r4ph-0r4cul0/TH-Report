@@ -17,6 +17,8 @@ DEFAULT_SITEMAP_URL = "https://cloud.google.com/transform/sitemapsummary/cloudbl
 DEFAULT_MS_RSS_URL = "https://www.microsoft.com/en-us/security/blog/topic/threat-intelligence/feed/"
 DEFAULT_MS_WP_API_URL = "https://www.microsoft.com/en-us/security/blog/wp-json/wp/v2/posts"
 DEFAULT_MS_WP_TOPIC_ID = 3687
+DEFAULT_QX_RSS_URL = "https://blog.quimerax.com/archive/rss/"
+DEFAULT_QX_SITEMAP_URL = "https://blog.quimerax.com/sitemap-posts.xml"
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,8 @@ class Settings:
     ms_rss_url: str
     ms_wp_api_url: str
     ms_wp_topic_id: int
+    qx_rss_url: str
+    qx_sitemap_url: str
     whatsapp_phone: str
     whatsapp_api_key: str
     data_dir: Path
@@ -58,6 +62,8 @@ class Settings:
             ms_rss_url=os.getenv("TH_MS_RSS_URL", DEFAULT_MS_RSS_URL),
             ms_wp_api_url=os.getenv("TH_MS_WP_API_URL", DEFAULT_MS_WP_API_URL),
             ms_wp_topic_id=int(os.getenv("TH_MS_WP_TOPIC_ID", str(DEFAULT_MS_WP_TOPIC_ID))),
+            qx_rss_url=os.getenv("TH_QX_RSS_URL", DEFAULT_QX_RSS_URL),
+            qx_sitemap_url=os.getenv("TH_QX_SITEMAP_URL", DEFAULT_QX_SITEMAP_URL),
             whatsapp_phone=os.getenv("WHATSAPP_PHONE", "").strip(),
             whatsapp_api_key=os.getenv("WHATSAPP_API_KEY", "").strip(),
             data_dir=data_dir,

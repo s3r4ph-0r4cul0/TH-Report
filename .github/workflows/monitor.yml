@@ -16,7 +16,7 @@ on:
         required: false
         default: "2025-01-01"
       source:
-        description: "Fonte(s) de coleta (all, google ou microsoft)"
+        description: "Fonte(s) de coleta (all, google, microsoft ou quimerax)"
         required: false
         default: "all"
         type: choice
@@ -24,6 +24,7 @@ on:
           - all
           - google
           - microsoft
+          - quimerax
   schedule:
     - cron: '0 */4 * * *'
 

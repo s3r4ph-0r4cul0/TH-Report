@@ -13,6 +13,7 @@ from .collector import (
     FeedCandidate,
     discover_historical_urls,
     discover_microsoft_wp_posts,
+    discover_quimerax_sitemap_posts,
     fetch_rss_candidates,
 )
 from .config import Settings
@@ -121,6 +122,22 @@ def cmd_monitor(args: argparse.Namespace, settings: Settings, db: ReportDatabase
         except Exception as exc:
             print(f"⚠️ Erro lendo RSS Microsoft TI: {exc}", file=sys.stderr)
 
+    if source_filter in {"all", "quimerax"}:
+        print(f"🌐 Lendo Sitemap QuimeraX (dedup PT/EN): {settings.qx_sitemap_url}")
+        try:
+            candidates.extend(
+                discover_quimerax_sitemap_posts(
+                    sitemap_url=settings.qx_sitemap_url,
+                    since_date="2025-01-01",
+                    max_items=20,
+                    timeout=settings.request_timeout,
+                    user_agent=settings.user_agent,
+                    source="quimerax-sitemap",
+                )
+            )
+        except Exception as exc:
+            print(f"⚠️ Erro lendo QuimeraX TI: {exc}", file=sys.stderr)
+
     if not candidates:
         print("⚠️ Nenhum item retornado pelos feeds RSS.")
         return 0
@@ -218,6 +235,19 @@ def cmd_backfill(args: argparse.Namespace, settings: Settings, db: ReportDatabas
         print(f"📚 Microsoft TI: {len(ms_cands)} relatório(s) descobertos.")
         candidates.extend(ms_cands)
 
+    if source_filter in {"all", "quimerax"}:
+        print(f"🔎 Descobrindo relatórios QuimeraX TI (Ghost Sitemap + dedup PT/EN) desde {args.since}...")
+        qx_cands = discover_quimerax_sitemap_posts(
+            sitemap_url=settings.qx_sitemap_url,
+            since_date=args.since,
+            max_items=args.limit,
+            timeout=settings.request_timeout,
+            user_agent=settings.user_agent,
+            source="quimerax-sitemap",
+        )
+        print(f"📚 QuimeraX TI: {len(qx_cands)} relatório(s) únicos descobertos.")
+        candidates.extend(qx_cands)
+
     print(f"📚 Total de {len(candidates)} candidato(s) para processar.")
 
     inserted_total = 0
@@ -291,8 +321,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_mon = sub.add_parser("monitor", help="Executa monitoramento contínuo via RSS + alerta WhatsApp.")
-    p_mon.add_argument("--source", choices=["all", "google", "microsoft"], default="all", help="Fonte(s) a consultar.")
+    p_mon = sub.add_parser("monitor", help="Executa monitoramento contínuo via RSS/Sitemap + alerta WhatsApp.")
+    p_mon.add_argument("--source", choices=["all", "google", "microsoft", "quimerax"], default="all", help="Fonte(s) a consultar.")
     p_mon.add_argument("--dry-run", action="store_true", help="Imprime alertas sem enviar ao WhatsApp.")
     p_mon.add_argument("--no-notify", action="store_true", help="Apenas coleta e salva no SQLite.")
     p_mon.add_argument("--no-raw", action="store_true", help="Não salva HTML/PDF bruto em data/raw/.")
@@ -301,7 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_mon.add_argument("--alert-delay", type=float, default=4.0, help="Pausa em segundos entre envios ao CallMeBot.")
 
     p_bf = sub.add_parser("backfill", help="Coleta histórica de relatórios desde 2025.")
-    p_bf.add_argument("--source", choices=["all", "google", "microsoft"], default="all", help="Fonte(s) do backfill.")
+    p_bf.add_argument("--source", choices=["all", "google", "microsoft", "quimerax"], default="all", help="Fonte(s) do backfill.")
     p_bf.add_argument("--since", default="2025-01-01", help="Data inicial YYYY-MM-DD (padrão: 2025-01-01).")
     p_bf.add_argument("--limit", type=int, default=150, help="Limite máximo de URLs por fonte.")
     p_bf.add_argument("--no-raw", action="store_true", help="Não salva HTML/PDF bruto em data/raw/.")

@@ -1,0 +1,168 @@
+On November 16, 2026, visitors to at least 178 organizations received malicious JavaScript through Optimizely snippets. The code did not come from a suspicious domain. It was served from cdn.optimizely.com, with the usual certificate, and also from copies of the snippet hosted on the sites' own domains.
+Banks, tech companies, retailers, streaming services, news outlets and airlines were on the list. In each visitor's browser, the kit swapped crypto wallet addresses, read cards typed into forms, sent out cookies and screenshots and, on iPhone and iPad, loaded an iOS exploit kit.
+This article brings together the analysis carried out by the QuimeraX CTI team on 11/16/2026, which consolidates the case findings published that day, DNS resolution of the domains involved and a static read of the malicious script.
+Overview: the attack came in through a third-party tag
+What the Optimizely snippet is
+Optimizely Web works with one snippet per project, loaded on every page of the site. The file carries the platform code, the configured experiments and an optional field called Project JavaScript, which the customer edits in the dashboard and which runs on every page that loads the snippet.
+This is what is known as a third-party tag: code the company did not write, delivered by a vendor, but executed by the visitor's browser with the same trust as the rest of the page.
+What the attacker changed
+The attacker wrote code into the Project JavaScript field. The rest of the file stayed as it was, and the CDN served whatever the project contained. The case analysis ruled out cache poisoning: the certificate and the host were legitimate, and Optimizely's own sites (optimizely.com and login.optimizely.com) also served the code.
+How the attacker obtained write access to projects belonging to unrelated organizations remains open. The hypotheses cited are an Optimizely system, a credential with cross-customer reach, or some other path. For containment, the difference does not change the agenda: someone had write access to the project, so the account, the tokens and the list of who can edit are part of the response right now.
+Why the visitor is the target
+The malicious code runs in the visitor's browser, not on the site's server. The connection to the kit's server leaves from the visitor's device. The site's access log records the page and the snippet request, but almost nothing about that connection.
+That is why containment splits into two jobs. Teams that publish pages with Optimizely Web inspect the served snippet, remove the code, rotate account access and handle cards, cookies and wallets exposed during the window. Teams whose employees visited sites on the list search for the domains in the company's DNS and proxy logs.
+Timeline
+Times in UTC, based on the case chronology.
+09/17: the domain webshell[.]lol appears on Turkish sites, loaded by a backlink panel script.
+11/09, 17:52: registration of 5vobauua3ojpklx[.]icu, which would later act as the router for the iOS kit.
+11/13 to 11/16: an earlier wave from the same injector. The file webshell[.]lol/get.js appears in Kissmetrics, StorifyMe and Minute Media scripts.
+11/16, 04:21: first injection seen in an Optimizely snippet. The attack window opens.
+11/16, 04:28 to 05:23: certificates issued for 1688360[.]cc and domain registration.
+11/16, 08:10: first build of track.js, with the wallet swapper. The crypto window opens.
+11/16, 13:03 to 13:05: the attacker's wallets are cashed out.
+11/16, 13:43: card reading is added to track.js. The card window opens.
+11/16, 16:38: registration of eil786npto9u5bq[.]icu.
+11/16, 17:13 to 17:57: second iOS host served to visits on iOS 18.6 or earlier. The iOS window opens.
+11/16, 19:24 to 19:59: public scan of 1,611 Optimizely snippets for the code. The consolidated count reached 188 infected snippets, from at least 178 organizations.
+11/16, 20:40 to 21:10: mass cleanup of the snippets.
+11/16, 21:52: most snippets no longer served the code, but at least one site was still infected.
+Cleanup did not happen at the same minute across all projects. If you do not know when your own snippet was cleaned, treat the whole of 11/16 as your analysis window.
+What the OPTIMJACK kit did in the browser
+The name OPTIMJACK was given to track.js in findings published that day. The same file was recompiled 26 times throughout 11/16, with new functions and wallets added and none of the earlier ones removed. Every visitor to a page with an infected snippet received the same script. The effect depended on the device and on what the person did on the page.
+Wallet address swapping
+The script recognizes BTC, ETH and EVM-network, TRON, Solana, TON, Litecoin, Bitcoin Cash and Dogecoin addresses and replaces them with the attacker's address. The swap happens in page text, visible fields, links, images, the clipboard, URLs and text request bodies.
+To swap visible text, the script requires some payment or wallet context nearby, such as a label, placeholder or id. Hidden or disabled fields are left alone. One detail that matters for users: copying an address from somewhere else while the infected tab is open can paste the attacker's address.
+Card reading
+From 13:43 UTC, the script began watching form submissions and the page's POST requests, whether JSON, form data or nested objects. It only captures when it finds a known card brand number, an expiry date and a CVV together. In the sample, the recognized brands are Visa, Mastercard, Amex, Discover, JCB, UnionPay, Troy, MIR, Maestro and Diners.
+On submit, the script reads the page's autocomplete fields directly (cc-number, cc-exp and cc-csc), which fills in the card even when the field name gives nothing away. Data is sent via sendBeacon to 1688360[.]cc/card.php, or via fetch when sendBeacon is not available.
+Cards typed into a cross-origin iframe, such as those from acquirers and payment gateways, were out of reach. The browser's same-origin policy prevents the script from reading that content.
+Cookies and screenshots
+The script sends a POST to 1688360[.]cc/hit.php with Content-Type text/plain. The body is a JSON object with four fields: the page URL (u), document.cookie (c), the image (i) and the original addresses that were swapped (m).
+Because the payload uses document.cookie, cookies flagged as HttpOnly are excluded. The screenshot is only requested after an address swap, once per page load, using the html2canvas library downloaded from the attacker's own server.
+iPhone and iPad
+In the sample, iPhone, iPad, iPod and iPads presenting as Macintosh with a touchscreen load boot.js from 5vobauua3ojpklx[.]icu. The kit itself treats iOS 18.7.3 and later and iOS 26.3 and later as patched. On iOS 18.6 or earlier, the page reloaded every 60 seconds.
+Static analysis of track.js
+The QuimeraX CTI team read the body of the track.js published on urlscan, without executing the file. It is 28,913 bytes, with SHA-256 450794992ffe035dce462ef669c6ac46e1a9e87b7b0af3e8f9040f9436cd896f.
+This hash does not match the two track.js hashes published that day. It is yet another build, with the same wallets and the same two hosts (1688360[.]cc and 5vobauua3ojpklx[.]icu). The practical takeaway: a hash match confirms infection, but the absence of a match does not clear you.
+The file has three blocks: the wallet swapper, the boot.js loader and the card module. Each block exits early if its global variable already exists (_k7 for the swapper, _cc for the card module).
+The swapper rewrites fetch, XMLHttpRequest, the clipboard, navigator.share, window.open, location and history. It also overrides Function.prototype.call and apply, which lets the swap reach indirect calls. On AngularJS pages, it updates the field's ngModel, so the value sent in the POST changes along with what appears on screen. Shadow DOM and same-origin iframes are also included in the sweep.
+The three loading methods
+The case analysis describes three forms of the loader inside the snippet:
+Clear text. Most pointed directly to 1688360[.]cc/track.js.
+Base64. The same URL appeared Base64-encoded and was decoded with atob() only at runtime. A plain-text search for the domain finds nothing. One affected site was cleaned and reinfected in this form on the same day, a sign that write access was still available during cleanup.
+Embedded copy. A copy of the payload sat inside the snippet itself and ran via eval when the external host was blocked and the page allowed that kind of execution. Because the address swap happens inside the page, it does not depend on any callback connection.
+There is also a caching issue. Some sites serve the same project from their own host, a subdomain or a /js/ path on the main domain. Cleaning the dashboard while leaving that host's cache in place keeps the old file live.
+The investigation also recorded pages that received the same payload through paths other than the Optimizely snippet, such as an ad wrapper and first-party bundles. That is why hunting for the destination domain covers more cases than hunting for the Optimizely name.
+Where the evidence shows up
+Each log source answers a different question, and a lack of findings also means something.
+Organization's recursive DNS and proxy. A hit shows that a device on the network requested the attack domains. The absence of hits says nothing about visitors outside the network, who do not use that DNS.
+CSP reports. They show the browser tried to load a script, open a connection or open an iframe to these hosts. A page with no CSP, or a permissive policy, does not generate the event.
+Project JavaScript, custom experiment code and the snippet file downloaded now. They show whether the project still delivers the loader, in clear text or Base64. The file may have been cleaned since, and CDN and browser caches can hold the old copy.
+The site's access log. It shows the HTML and the snippet request, but almost nothing about the attacker's server. Silence here is expected, even when visitors were hit.
+Production page, with DevTools in read-only use. window._k7 or window._cc set to 1 indicates the script is active. Do not execute the sample file.
+Affected sectors
+The sector breakdown covers the at least 178 organizations listed. That total is a floor: it includes what could be found in time.
+An Optimizely project that is missing from this list still needs its snippet checked.
+What CSP stopped
+Content Security Policy (CSP) is the policy a site sends to the browser stating where the page may load scripts from (script-src) and where it may send data (connect-src). Among the affected hosts whose CSP was analyzed, the published breakdown was:
+68 with no CSP.
+50 with a policy that let the payload load and the data leave.
+17 where the payload ran, but connect-src blocked the exfiltration of cards, cookies and screenshots. The address swap, done inside the page, continued.
+24 where the payload did not load.
+Why allowlisting the vendor's domain was not enough
+An allowlist for cdn.optimizely.com does not tell the clean file apart from the altered one, because the malicious code came from that host. Two common settings opened the way:
+'strict-dynamic': the already trusted snippet can insert the next script with the same trust. track.js came in this way.
+'unsafe-eval': Optimizely's documentation asks for this permission in several guides. The embedded copy of the payload uses eval and, with the external domain blocked, still runs.
+A locked-down connect-src stops the POSTs to card.php and hit.php, but does not undo an address swap already running on the page. In the analyzed sample, the control that actually prevented execution was CSP in enforce mode, with a restricted script-src and no trust propagation via 'strict-dynamic'.
+Indicators for blocking and hunting
+The indicators below are defanged with [.] so they do not become links. Remove the brackets before pasting them into your tools.
+Domains
+Blocking should be done by domain, including subdomains. DNS resolution performed on 11/16 showed the destinations were still responding, so the block remains valid even after the snippets were cleaned.
+The QuimeraX CTI team also identified six additional domains that, on 11/16, resolved to the same IP (34.124.226[.]157):
+so23nhowskohk67[.]icu
+sl6zirn8wu7kggn[.]icu
+ryf3e5p7rf8slv8[.]icu
+hrufvf7xb3ntctm[.]icu
+6xicduvopkxpyev[.]icu
+3601688[.]cc
+In total, there are 18 domains to block in DNS and proxy.
+IP addresses
+The IPs 136.113.106[.]136, 34.96.213[.]201, 34.87.36[.]58 and 34.124.226[.]157 host several of these names. Only block them after confirming the address is dedicated: blocking a shared cloud range takes down neighboring services. The domains webshell[.]lol, linkforge[.]cc and l7bcsnwc7nzr3uo[.]icu sit behind a shared proxy and should be blocked by name only.
+URL paths
+For proxy rules, when the log keeps the path:
+/track.js
+/hit.php
+/card.php
+/html2canvas.min.js
+/boot.js
+/api/iptj
+/JIUJIU888/weifile.html
+Loading html2canvas.min.js from a host other than the site's own is a good alert signal, even if the domain is not yet in the rule.
+Page and traffic markers
+Global variables: window._k7, window._cc, window._shot, window._qxc, window._X and window._F.
+On the boot.js tag: data-channel-code="02111110".
+POST to hit.php with Content-Type text/plain and JSON with the fields u, c, i and m.
+POST to card.php, usually via sendBeacon, with the fields n, e, c and u.
+Sample hash
+SHA-256 of the track.js statically analyzed by QuimeraX: 450794992ffe035dce462ef669c6ac46e1a9e87b7b0af3e8f9040f9436cd896f
+Because the file was recompiled throughout the day, use hashes only to confirm a copy you already have. Do not use a hash as an allowlist and do not treat an unknown hash as clean.
+Destination wallets
+For review by fraud and treasury teams. The cash-out happened around 13:03 UTC on 11/16, so check the transactions even if the current wallet balance is low.
+BTC: 19g9rZcPeiz8rUvyWpTRyXXhPnjsWrc3kW
+LTC: ltc1q3wp7g6ds0ggg6fl6kncpa4sepn0q3qfacgred5
+TRON: THvs6p56XkUiMkJeSc51cAP64u2RsTYqxa
+ETH and BSC: 0xC4026b06D82b0F0B363eda0642D61CfbDc17884e
+SOL: FVtL8NMYS9PA1v3HE67XUGCtGA9JaZUvqav2fU2LrV5n
+TON: UQAgM1VqSZQiJLSG5w-ovurq5CZdxLEK3_7CMmwALTA5e09p
+BCH: qzkaaf8n6grmpr0d9lx8xutn3r9lk722f566hhpe58
+DOGE: DBEGrxRF7KMSuhTS4c1MFviStU6efdMnu5
+How to hunt in your environment
+Window and criteria
+Pull DNS, proxy and CSP data from 11/13/2026 to 11/16/2026. Within 11/16, tag each finding with the matching window (crypto from 08:10, card from 13:43 and iOS from 17:13, all UTC) so you know which team to involve.
+A finding is any of the following:
+A DNS query or proxy URL containing a domain from the list.
+A CSP report with script-src, connect-src or frame-src naming these hosts.
+A snippet, Project JavaScript or experiment code containing one of these hosts, an atob() call that does not belong to the experiment, or a script the team does not recognize.
+A transfer to the listed wallets.
+In MDM, an iOS device below 18.7.3 or 26.3 that browsed an affected site after 17:13 UTC.
+Snippet procedure
+In the production page HTML, find the snippet URL. It may be on cdn.optimizely.com or on a host under your own domain.
+Download that file the way a visitor receives it, through the CDN.
+Search for the domains on the list.
+Search for atob( and decode every Base64 literal before drawing conclusions.
+Compare against the Project JavaScript and the custom code of each experiment in the dashboard.
+Clean, publish, purge your own host's cache and download again. Repeat the next day, because reinfection happened on the same day.
+Optimizely account
+Export the project edit log and the API token usage log for 11/16 and the preceding days. Delete any Project JavaScript the team does not recognize. Password, MFA and API tokens must be rotated, because the project was written to.
+MITRE ATT&CK mapping
+Risk assessment
+Containment actions
+Immediate
+Block the 18 domains, with subdomains, in DNS and proxy, and keep the block in place after the snippets are cleaned.
+Leave shared-proxy addresses out of IP blocking. The four IPs that host multiple names only go on the perimeter block if they are dedicated to these hosts.
+Hunt in DNS, proxy and CSP reports from 11/13 to 11/16, flagging POSTs to hit.php and card.php. Forward iOS findings to the MDM team.
+Do not execute the sample. On the production page, check in read-only mode whether window._k7 or window._cc is set to 1. Close any tabs on affected sites that are still open, because the script keeps listening to user actions while the page is loaded.
+For Optimizely Web users: open the Project JavaScript and the code of every experiment today, search for the domains, atob( and scripts the team did not write, download the snippet from the CDN and from the mirror on your own domain, purge the cache and download again the next day.
+Rotate the Optimizely account password, MFA and API tokens, review users and integrations with edit permission, and check the change log for 11/16 and the preceding days.
+Payments: list cards typed into the site's own fields between 13:43 UTC on 11/16 and the snippet cleanup, and trigger the card exposure process your organization already has. Cards typed into an acquirer iframe are out of scope.
+Identity: rotate secrets that page JavaScript could read, especially session cookies without HttpOnly, and terminate corporate sessions used on 11/16 on the affected login sites.
+MDM: update iPhones and iPads below iOS 18.7.3 or 26.3 that browsed an affected site.
+Medium term
+Inventory every third-party tag the page loads, the URL the file comes from and who in the company can edit the project. Optimizely, Kissmetrics, StorifyMe, Minute Media, ad wrappers and first-party bundles all belong on the same list.
+Set up alerts for Project JavaScript edits and API token creation on the Optimizely account.
+Deploy CSP in report-only mode, if you do not have one yet, with the goal of reaching enforce mode with script-src and connect-src restricted to the hosts the page actually uses.
+Measure what breaks when 'unsafe-eval' is removed. As long as that permission exists, the embedded copy of the payload has a way to run.
+Review the use of 'strict-dynamic'. With it enabled, a snippet allowed by the policy also authorizes whatever script it inserts.
+Set session cookies as HttpOnly and Secure.
+Long term
+Monitor content changes in third-party snippets. A host that is still valid says nothing about the file it serves today.
+Alert on new scripts, connections or iframes from CSP reports. For teams already collecting those reports, the first signal of this campaign was 1688360[.]cc, followed by the .icu domains.
+Have a compromised-tag playbook that defines who disables the snippet and who purges the cache.
+Apply least privilege and MFA to the account that edits experiments. The field that runs on every page should be restricted to a few people, with logging.
+Periodically review tags nobody uses anymore. The earlier wave showed the same injector in vendors many teams no longer track.
+Conclusion
+OPTIMJACK is a third-party tag incident. The code entered through a field the customer controls in the Optimizely dashboard and was distributed by a CDN the pages already trusted. The mass cleanup on the afternoon of 11/16 removed the file from most snippets, but anyone who visited an affected site during the window may have been hit.
+The lesson for security teams is straightforward: approving a vendor and allowlisting its domain in your CSP says nothing about the file that vendor serves today.
+Follow this case and other threats as they unfold on QuimeraX News:
+OPTIMJACK Optimizely Malware Hits 178 Major Brands
+.

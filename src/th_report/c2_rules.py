@@ -25,23 +25,23 @@ class RuleCategory:
 
 
 C2_TERMS: dict[str, str] = {
-    "command and control": r"\bcommand[\s\-]+(?:and|&)\s+control\b",
+    "command and control": r"\bcommand[\s\-]+(?:and|&)\s+control\b|\bcomando\s+e\s+controle\b",
     "C&C": r"\bc&c\b",
     "C2": r"\bc2\b",
     "beacon": r"\bbeacon(?:s|ing)?\b",
     "callback": r"\bcall[\-\s]?back(?:s)?\b",
-    "implant": r"\bimplant(?:s)?\b",
-    "staging server": r"\bstaging\s+server(?:s)?\b",
+    "implant": r"\bimplant(?:s|e|es)?\b",
+    "staging server": r"\bstaging\s+server(?:s)?\b|\bservidor(?:es)?\s+(?:de\s+)?(?:c2|comando|staging)\b",
     "teamserver": r"\bteam\s?server(?:s)?\b",
-    "redirector": r"\bredirector(?:s)?\b",
+    "redirector": r"\bredirector(?:s)?\b|\bredirecionador(?:es)?\b",
     "malleable profile": r"\bmalleable\s+(?:c2\s+)?profile(?:s)?\b",
     "domain fronting": r"\bdomain\s+fronting\b",
     "dead drop resolver": r"\bdead[\-\s]+drop\s+resolver(?:s)?\b",
-    "reverse proxy c2": r"\breverse\s+proxy\b",
+    "reverse proxy c2": r"\breverse\s+proxy\b|\bproxy\s+reverso\b|\bt[uú]nel\s+reverso\b",
     "jitter": r"\bjitter\b",
     "sleep obfuscation": r"\bsleep\s+(?:mask|obfuscation)\b",
     "external c2": r"\bexternal\s+c2\b",
-    "backdoor c2": r"\bbackdoor\b",
+    "backdoor c2": r"\bbackdoor\b|\bremote\s+access\s+trojan\b|\btrojan\s+de\s+acesso\s+remoto\b",
 }
 
 C2_FRAMEWORKS: dict[str, str] = {

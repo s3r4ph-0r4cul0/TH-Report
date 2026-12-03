@@ -10,7 +10,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from th_report.c2_rules import analyze_c2_relevance
-from th_report.collector import filter_cloudblog_sitemaps, parse_microsoft_wp_posts
+from th_report.collector import (
+    filter_cloudblog_sitemaps,
+    parse_microsoft_wp_posts,
+    parse_quimerax_sitemap_xml,
+)
 from th_report.database import ReportDatabase, ReportRecord
 from th_report.downloader import (
     detect_actors_and_malwares,
@@ -180,6 +184,67 @@ class TestTHReportPipeline(unittest.TestCase):
             vals = {i.value_defanged for i in iocs}
             self.assertIn("hxxps://c2[.]evil-ms[.]xyz/sync", vals)
             self.assertNotIn("learn[.]microsoft[.]com", vals)
+
+    def test_quimerax_sitemap_bilingual_dedup_and_ptbr_c2_rules(self) -> None:
+        sample_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+                xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+          <url>
+            <loc>https://blog.quimerax.com/cereal-no-cafe-da-manha-do-exchange-o-turla-transformou-o-servidor-de-e-mail-da-vitima-no-proprio-c2/</loc>
+            <lastmod>2026-11-23T21:57:20.000Z</lastmod>
+            <image:image><image:loc>https://blog.quimerax.com/content/images/turla.png</image:loc></image:image>
+          </url>
+          <url>
+            <loc>https://blog.quimerax.com/optimjack-como-o-snippet-da-optimizely-entregou-malware-em-pelo-menos-178-organizacoes/</loc>
+            <lastmod>2026-11-18T14:00:00.000Z</lastmod>
+            <image:image><image:loc>https://blog.quimerax.com/content/images/optimjack.png</image:loc></image:image>
+          </url>
+          <url>
+            <loc>https://blog.quimerax.com/optimjack-how-the-optimizely-snippet-delivered-malware-to-at-least-178-organizations/</loc>
+            <lastmod>2026-11-18T14:05:00.000Z</lastmod>
+            <image:image><image:loc>https://blog.quimerax.com/content/images/optimjack.png</image:loc></image:image>
+          </url>
+          <url>
+            <loc>https://blog.quimerax.com/btmob-rat-por-dentro-de-uma-plataforma-de-fraud-as-a-service-com-1400-servidores-ativos/</loc>
+            <lastmod>2026-08-17T10:00:00.000Z</lastmod>
+          </url>
+          <url>
+            <loc>https://blog.quimerax.com/btmob-exposed-inside-a-fraud-as-a-service-platform-with-1400-live-servers/</loc>
+            <lastmod>2026-08-17T10:10:00.000Z</lastmod>
+          </url>
+        </urlset>"""
+
+        cands = parse_quimerax_sitemap_xml(sample_xml, since_date="2025-01-01")
+        urls = [c.url for c in cands]
+        # Deve manter 3 únicos: Turla (só PT), OPTIMJACK (EN preferido), BTMOB (EN preferido)
+        self.assertEqual(len(cands), 3)
+        self.assertTrue(any("turla" in u for u in urls))
+        self.assertTrue(any("optimjack-how-the-optimizely" in u for u in urls))
+        self.assertFalse(any("optimjack-como-o-snippet" in u for u in urls))
+        self.assertTrue(any("btmob-exposed-inside" in u for u in urls))
+        self.assertFalse(any("btmob-rat-por-dentro" in u for u in urls))
+
+        # Valida extração Ghost (.qx-content) + regras C2 em PT-BR + filtro de domínio quimerax.com
+        pt_html = """
+        <html lang="pt-BR"><head><title>Turla Exchange C2</title>
+        <meta property="article:published_time" content="2026-11-23T21:57:20.000Z"/></head>
+        <body><article><div class="qx-content gh-content">
+          <p>O grupo Turla implantou um implante de comando e controle (C2) usando proxy reverso
+          e túnel reverso sobre HTTPS (T1071.001) para exfiltrar dados via servidor de comando.
+          Referência: https://blog.quimerax.com/turla e IOC hxxps://mail-sync[.]evil-qx[.]xyz/ews</p>
+        </div><aside class="gh-read-next">Artigos relacionados vSphere</aside></article></body></html>
+        """
+        clean_text, title, pub = extract_text_from_html(pt_html)
+        self.assertEqual(title, "Turla Exchange C2")
+        self.assertTrue((pub or "").startswith("2026-11-23"))
+        self.assertNotIn("vSphere", clean_text)
+        res = analyze_c2_relevance(clean_text)
+        self.assertTrue(res.is_c2_relevant)
+        self.assertIn("command and control", res.matched_terms)
+        self.assertIn("reverse proxy c2", res.matched_terms)
+        iocs = {i.value_defanged for i in extract_iocs(clean_text)}
+        self.assertIn("hxxps://mail-sync[.]evil-qx[.]xyz/ews", iocs)
+        self.assertNotIn("blog[.]quimerax[.]com", iocs)
 
 
 if __name__ == "__main__":

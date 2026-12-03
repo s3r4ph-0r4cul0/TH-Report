@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import html as html_lib
 import re
+import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import timezone
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 try:
     import feedparser
@@ -299,3 +300,219 @@ def discover_historical_urls(
     results = list(discovered.values())
     results.sort(key=lambda c: c.published_at or "9999-99-99", reverse=True)
     return results[:max_items]
+
+
+_PT_SLUG_MARKERS = {
+    "como", "para", "pelo", "pela", "pelos", "pelas", "entre", "sobre", "quando",
+    "porque", "voce", "seu", "sua", "nossa", "nosso", "todos", "toda", "mais",
+    "falha", "falhas", "risco", "critica", "criticas", "vulnerabilidades",
+    "vazamento", "exposicao", "conheca", "entenda", "anatomia", "servidor",
+    "servidores", "fornecedor", "fornecedores", "terceiros", "setor", "financeiro",
+    "saude", "bancario", "fraude", "ameacas", "pt", "nao", "que", "uma", "dos",
+    "das", "nos", "nas", "aos", "com", "sem", "por", "em", "no", "na", "do", "da",
+    "os", "as", "de", "e", "o", "a",
+}
+_EN_SLUG_MARKERS = {
+    "how", "the", "with", "for", "and", "from", "into", "over", "under", "between",
+    "when", "why", "your", "every", "more", "than", "critical", "vulnerabilities",
+    "breaches", "exposure", "meet", "inside", "exposed", "analysis", "depth",
+    "hidden", "vendors", "third", "party", "risk", "financial", "sector",
+    "healthcare", "environments", "blind", "spot", "bank", "brand", "fraud",
+    "trojanized", "used", "fake", "police", "letter", "campaign", "delivered",
+    "at", "least", "organizations", "en", "what", "is", "are", "to", "in", "of",
+    "an", "on", "by", "as",
+}
+_STOP_SLUG_TOKENS = _PT_SLUG_MARKERS | _EN_SLUG_MARKERS | {
+    "2", "1", "a", "o", "e", "de", "in", "to", "of", "the", "and", "for", "with",
+    "how", "what", "why", "who", "new", "two", "five", "one",
+}
+
+
+def detect_slug_language(url: str) -> str:
+    """Heurística leve para distinguir slugs EN vs PT-BR no QuimeraX."""
+    slug = urlparse(url).path.strip("/").split("/")[-1].lower()
+    tokens = [t for t in slug.split("-") if t]
+    if not tokens:
+        return "unknown"
+    if tokens[0] == "en":
+        return "en"
+    if tokens[0] == "pt":
+        return "pt"
+    en_score = sum(1 for t in tokens if t in _EN_SLUG_MARKERS)
+    pt_score = sum(1 for t in tokens if t in _PT_SLUG_MARKERS)
+    if en_score > pt_score:
+        return "en"
+    if pt_score > en_score:
+        return "pt"
+    return "unknown"
+
+
+def _slug_anchor_tokens(url: str) -> set[str]:
+    slug = urlparse(url).path.strip("/").split("/")[-1].lower()
+    tokens = [t for t in slug.split("-") if len(t) >= 3 and t not in _STOP_SLUG_TOKENS]
+    return set(tokens)
+
+
+def _dates_within_days(d1: str | None, d2: str | None, max_days: int = 3) -> bool:
+    if not d1 or not d2:
+        return False
+    try:
+        dt1 = datetime.strptime(d1[:10], "%Y-%m-%d")
+        dt2 = datetime.strptime(d2[:10], "%Y-%m-%d")
+        return abs((dt1 - dt2).days) <= max_days
+    except ValueError:
+        return False
+
+
+def deduplicate_quimerax_bilingual(
+    entries: list[dict[str, str | None]],
+) -> list[dict[str, str | None]]:
+    """Remove duplicatas PT/EN do mesmo relatório QuimeraX, priorizando a versão EN.
+
+    Cada item em `entries` tem chaves: `url`, `published_at`, `image_url` (opcional).
+    Artigos que existem apenas em PT-BR (ex.: Turla/Exchange C2, LummaC2) são preservados.
+    """
+    enriched = []
+    for item in entries:
+        url = normalize_url(str(item.get("url") or ""))
+        if not url:
+            continue
+        img = normalize_url(str(item.get("image_url") or "")) if item.get("image_url") else ""
+        enriched.append(
+            {
+                "url": url,
+                "published_at": _normalize_date(item.get("published_at")),
+                "image_url": img,
+                "lang": detect_slug_language(url),
+                "anchors": _slug_anchor_tokens(url),
+            }
+        )
+
+    # Ordena de forma determinística: EN antes de PT na mesma data
+    enriched.sort(
+        key=lambda x: (
+            x["published_at"] or "0000-00-00",
+            1 if x["lang"] == "en" else 0,
+            x["url"],
+        ),
+        reverse=True,
+    )
+
+    kept: list[dict] = []
+    for cand in enriched:
+        matched_idx: int | None = None
+        for idx, prev in enumerate(kept):
+            # Regra 1: mesma URL de imagem destacada no sitemap Ghost
+            same_img = bool(cand["image_url"] and prev["image_url"] and cand["image_url"] == prev["image_url"])
+            # Regra 2: mesma janela de data (±3 dias) + idiomas diferentes + âncora distintiva compartilhada
+            close_date = _dates_within_days(cand["published_at"], prev["published_at"], max_days=3)
+            diff_lang = cand["lang"] != prev["lang"] and "unknown" not in {cand["lang"], prev["lang"]}
+            shared_anchors = cand["anchors"] & prev["anchors"]
+            # Exige >=1 âncora rara (nome de campanha/malware/número) ou >=2 âncoras comuns
+            has_strong_anchor = any(len(tok) >= 6 or tok.isdigit() for tok in shared_anchors) or len(shared_anchors) >= 2
+            # Caso especial: slug quase idêntico com prefixo en-/pt- (ex.: en-the-brazilian... vs the-brazilian...)
+            same_base_slug = (
+                urlparse(cand["url"]).path.strip("/").removeprefix("en-").removeprefix("pt-")
+                == urlparse(prev["url"]).path.strip("/").removeprefix("en-").removeprefix("pt-")
+            )
+
+            if same_img or same_base_slug or (close_date and diff_lang and has_strong_anchor):
+                matched_idx = idx
+                break
+
+        if matched_idx is None:
+            kept.append(cand)
+        else:
+            prev = kept[matched_idx]
+            # Prefere sempre a versão EN quando há par bilíngue
+            if prev["lang"] != "en" and cand["lang"] == "en":
+                kept[matched_idx] = cand
+
+    return [
+        {
+            "url": item["url"],
+            "published_at": item["published_at"],
+            "image_url": item["image_url"],
+            "lang": item["lang"],
+        }
+        for item in kept
+    ]
+
+
+def parse_quimerax_sitemap_xml(
+    xml_bytes: bytes,
+    *,
+    since_date: str = "2025-01-01",
+    source: str = "quimerax-sitemap",
+) -> list[FeedCandidate]:
+    """Faz o parse do `sitemap-posts.xml` (Ghost) do QuimeraX com deduplicação PT/EN."""
+    root = ET.fromstring(xml_bytes)
+    ns_strip = lambda tag: tag.split("}", 1)[-1]
+    raw_entries: list[dict[str, str | None]] = []
+
+    for url_el in root:
+        if ns_strip(url_el.tag) != "url":
+            continue
+        loc = ""
+        lastmod: str | None = None
+        image_loc: str | None = None
+        for child in url_el:
+            cname = ns_strip(child.tag)
+            if cname == "loc" and child.text:
+                loc = normalize_url(child.text)
+            elif cname == "lastmod" and child.text:
+                lastmod = _normalize_date(child.text)
+            elif cname == "image":
+                for sub in child:
+                    if ns_strip(sub.tag) == "loc" and sub.text:
+                        image_loc = normalize_url(sub.text)
+                        break
+
+        if not loc:
+            continue
+        path = urlparse(loc).path.strip("/")
+        if not path or path.startswith(("tag/", "author/", "about", "archive")):
+            continue
+        if lastmod and lastmod < since_date:
+            continue
+        raw_entries.append({"url": loc, "published_at": lastmod, "image_url": image_loc})
+
+    deduped = deduplicate_quimerax_bilingual(raw_entries)
+    candidates: list[FeedCandidate] = []
+    for item in deduped:
+        url = str(item["url"])
+        lang_tag = f"lang:{item['lang']}" if item.get("lang") else "lang:unknown"
+        candidates.append(
+            FeedCandidate(
+                title="",
+                url=url,
+                published_at=item.get("published_at"),
+                source=source,
+                tags=["quimerax", lang_tag],
+            )
+        )
+    return candidates
+
+
+def discover_quimerax_sitemap_posts(
+    *,
+    sitemap_url: str,
+    since_date: str = "2025-01-01",
+    max_items: int = 150,
+    timeout: int = 30,
+    user_agent: str = "TH-Report/2.0",
+    source: str = "quimerax-sitemap",
+) -> list[FeedCandidate]:
+    """Coleta URLs deduplicadas (PT/EN) do Ghost `sitemap-posts.xml` do QuimeraX."""
+    if requests is not None:
+        resp = requests.get(sitemap_url, timeout=timeout, headers={"User-Agent": user_agent})
+        resp.raise_for_status()
+        xml_bytes = resp.content
+    else:
+        req = urllib.request.Request(sitemap_url, headers={"User-Agent": user_agent, "Accept": "*/*"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            xml_bytes = resp.read()
+
+    cands = parse_quimerax_sitemap_xml(xml_bytes, since_date=since_date, source=source)
+    cands.sort(key=lambda c: c.published_at or "9999-99-99", reverse=True)
+    return cands[:max_items]
