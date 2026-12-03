@@ -246,6 +246,22 @@ class TestTHReportPipeline(unittest.TestCase):
         self.assertIn("hxxps://mail-sync[.]evil-qx[.]xyz/ews", iocs)
         self.assertNotIn("blog[.]quimerax[.]com", iocs)
 
+    def test_html_extraction_prefers_main_article_over_teaser_card(self) -> None:
+        html = """
+        <html><head><title>Real Technical Report</title></head>
+        <body>
+          <article class="related-card"><p>Nov 29 · 6 min read · Related Teaser</p></article>
+          <article class="main-post"><div class="entry-content">
+            <p>Full technical analysis of a Cobalt Strike beacon communicating over HTTPS
+            behind an Nginx reverse proxy redirector with T1071.001 and T1573 encryption.</p>
+          </div></article>
+        </body></html>
+        """
+        clean_text, title, _ = extract_text_from_html(html)
+        self.assertEqual(title, "Real Technical Report")
+        self.assertIn("Cobalt Strike", clean_text)
+        self.assertNotIn("Related Teaser", clean_text)
+
 
 if __name__ == "__main__":
     unittest.main()

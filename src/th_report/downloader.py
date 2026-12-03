@@ -116,12 +116,15 @@ def extract_text_from_html(raw_html: str) -> tuple[str, str | None, str | None]:
             noisy.decompose()
 
         container = (
-            soup.select_one(".qx-content, .gh-content")
-            or soup.find("article")
-            or soup.find("main")
-            or soup.body
-            or soup
+            soup.select_one(".qx-content, .gh-content, .entry-content, .post-content")
+            or None
         )
+        if container is None:
+            articles = soup.find_all("article")
+            if articles:
+                container = max(articles, key=lambda el: len(el.get_text(" ", strip=True)))
+            else:
+                container = soup.find("main") or soup.body or soup
         text = container.get_text(separator="\n")
     else:
         title_match = re.search(r"<title[^>]*>(.*?)</title>", raw_html, re.IGNORECASE | re.DOTALL)

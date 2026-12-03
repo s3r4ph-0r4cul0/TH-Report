@@ -109,18 +109,32 @@ def cmd_monitor(args: argparse.Namespace, settings: Settings, db: ReportDatabase
             print(f"⚠️ Erro lendo RSS Google TI: {exc}", file=sys.stderr)
 
     if source_filter in {"all", "microsoft"}:
-        print(f"🌐 Lendo RSS Microsoft TI: {settings.ms_rss_url}")
+        print(f"🌐 Lendo WordPress REST API Microsoft TI (topic={settings.ms_wp_topic_id}): {settings.ms_wp_api_url}")
         try:
             candidates.extend(
-                fetch_rss_candidates(
-                    settings.ms_rss_url,
+                discover_microsoft_wp_posts(
+                    api_url=settings.ms_wp_api_url,
+                    topic_id=settings.ms_wp_topic_id,
+                    since_date="2025-01-01",
+                    max_items=15,
+                    per_page=15,
                     timeout=settings.request_timeout,
                     user_agent=settings.user_agent,
-                    source="microsoft-ti-rss",
                 )
             )
         except Exception as exc:
-            print(f"⚠️ Erro lendo RSS Microsoft TI: {exc}", file=sys.stderr)
+            print(f"⚠️ Erro na WP API Microsoft TI ({exc}); tentando fallback RSS...", file=sys.stderr)
+            try:
+                candidates.extend(
+                    fetch_rss_candidates(
+                        settings.ms_rss_url,
+                        timeout=settings.request_timeout,
+                        user_agent=settings.user_agent,
+                        source="microsoft-ti-rss",
+                    )
+                )
+            except Exception as rss_exc:
+                print(f"⚠️ Erro no fallback RSS Microsoft TI: {rss_exc}", file=sys.stderr)
 
     if source_filter in {"all", "quimerax"}:
         print(f"🌐 Lendo Sitemap QuimeraX (dedup PT/EN): {settings.qx_sitemap_url}")
