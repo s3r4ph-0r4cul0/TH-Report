@@ -1,0 +1,127 @@
+Attackers are now abusing AI-powered penetration testing frameworks to accelerate cyberattacks. ARTEX, an open-source framework used by both nation-state actors and cybercriminals, belongs to a growing category called agentic offensive frameworks (AOFs). These frameworks use AI agents to plan, adapt, and act with limited human intervention. They work around the clock and pursue multiple paths of attack simultaneously.
+We’re now seeing that trend aimed at a specific, urgent target. Microsoft has directly observed attackers using ARTEX and other similar agentic frameworks to exploit NemesIIS, a critical vulnerability in ASP.NET, and we are tracking active exploitation of a separate critical vulnerability in Internet Information Services (IIS).
+Security updates are available for both vulnerabilities, but patching alone may not be enough. Attackers who obtain security keys and credentials could retain access even after updates are applied.
+Below we explain what is happening and three priorities to help protect your organization.
+What’s happening
+ARTEX
+ARTEX automates an attack from finding a weakness to gaining and expanding access. In one campaign, attackers went from initial targeting to highly privileged cloud access in less than three hours. The techniques are familiar, but the speed, scale and persistence are not. An AI agent can probe thousands of systems, retry as soon as something fails, and move to the next target before a security team has triaged the first alert.
+For more information, see our research and guidance on
+ARTEX
+and the
+FBI PSA
+and
+flash update
+.
+ASP.NET and IIS
+Microsoft is tracking active exploitation of two critical vulnerabilities affecting ASP.NET and IIS. We have observed ARTEX in many of the ASP.NET attacks we reviewed. Attackers adapt quickly to each environment, targeting sensitive data, application secrets, and credentials. If attackers obtain security keys, they could regain access even after the vulnerability is patched. You need to close both the vulnerability and any access an attacker has already gained.
+For detailed security and recovery guidance, see the
+Microsoft Threat Intelligence blog
+and the
+Microsoft Security Update Guide
+.
+What to do now
+Protect against ASP.NET and IIS vulnerabilities
+Apply both security updates now, and don’t stop at the patch.
+Find and update every affected server:
+Microsoft Defender Vulnerability Management identifies systems missing either update. Prioritize internet-facing and business-critical servers. If compromise is suspected, isolate affected systems and preserve evidence, including IIS logs, before restarting. Apply both updates, restart affected servers, and verify deployment. Follow the guidance for
+CVE-2026-105519
+and
+CVE-2026-142748
+.
+Detect and block known exploit attempts:
+Microsoft Defender Antivirus detects known exploitation attempts and, in supported configurations, helps block exploitation of both vulnerabilities. Ensure antivirus protection is active and up to date.
+Reduce exposure while updating:
+Restrict network access and apply Azure Web Application Firewall mitigations where applicable. Confirm AMSI integration is using an active antivirus provider. These measures do not replace the security updates.
+Contain attacks in progress:
+Microsoft Defender’s automatic attack disruption helps detect and contain attacks through targeted actions against affected devices and compromised identities.
+Check for persistent access:
+Investigate affected servers for signs of compromise, remove persistent attacker access, and replace potentially compromised machine keys and application secrets. Patching alone does not remove an attacker’s existing access.
+Scale protection against AI-powered attacks with agentic security
+Microsoft Perception coordinates specialized agentic security agents to help organizations identify risks, prioritize remediation, and accelerate investigation and response.
+Turn threat intelligence into protection:
+Run the “Protect against a threat” playbook using the ARTEX threat intelligence article to assess exposure, propose detections, and prioritize what to fix first.
+Keep pace with attacks:
+Run the “Triage alert” and “Investigate attack” playbooks to identify alerts related to ARTEX and exploitation of ASP.NET and IIS vulnerabilities, determine the scope of compromise, and accelerate response. Use Microsoft Defender to
+invest
+i
+gate correlated alerts
+and
+hunt across security data
+.
+Prioritize remediation where it matters most:
+Run the “Plan for posture remediation” playbook to prioritize identified weaknesses based on risk, including exposures targeted by threats like ARTEX.
+Uncover potential paths to compromise:
+Run the “Identify attack paths” and “Assess identity risks” playbooks to understand where attackers could move after gaining initial access and what critical resources they could reach. Use Microsoft Entra to
+investigate risky identities
+.
+Get started today:
+Security administrators can access Microsoft Perception through the Defender portal to assess exposure to threats like ARTEX and help accelerate investigation and remediation.
+Learn how to
+Defend against ARTEX with Microsoft Perception
+and get step-by-step guidance on integrating playbooks into everyday security operations with the
+Microsoft Perception operations guide.
+Secure your foundation to help prevent and mitigate AI-enabled attacks like ARTEX
+AI-accelerated attacks make rapid exposure reduction a leadership priority. Use these
+Secure Now
+initiatives to address ARTEX and IIS/.NET threats while strengthening authentication, application security, and server protection
+.
+Proactively organizations should consider the following hardening actions in addition to referencing the mitigative steps outlined in Microsoft Threat Intelligence’s recent
+blog
+.
+Modernize authentication
+: Require phishing-resistant authentication for
+administrators
+and
+all users
+. Block legacy authentication, basic-authentication prompts, and high-risk
+device code flows and authentication transfers
+to reduce opportunities for credential theft and account compromise.
+Patching and vulnerability management
+:
+Continuously assess exposure and prioritize vulnerabilities affecting internet-facing and business-critical systems. Use
+Azure Update Manager
+to monitor server update compliance and
+Microsoft Security Exposure Management
+to track outstanding vulnerabilities and prioritize remediation.
+Internet-facing exposure
+:
+Identify publicly reachable systems through
+external attack-surface discovery
+and remove unnecessary public access. Apply
+network segmentation and firewall rules
+to restrict communications, protect web services with
+Azure Web Application Firewall
+, and use endpoint network protection to restrict malicious outbound connections.
+Protect endpoints against threats
+: Verify that the
+Defender for Endpoint sensor
+is onboarded and
+Microsoft Defender Antivirus
+is active. Enable cloud-delivered protection and protect Defender settings with Secure Controlled Configuration or Tamper Protection. Deploy applicable
+attack surface reduction rules
+through a staged rollout to strengthen prevention and support investigation.
+Protect organizational data in managed applications
+: Assign
+app protection policies
+to target users. Restrict copying, saving, sharing, and transferring organizational data, and
+require app protection through Conditional Access
+. Apply these requirements to supported managed client applications, as recommended by the original ARTEX article.
+Harden delegated consent and app hygiene
+: Restrict user consent and block new application password credentials through
+Baseline Security Mode authentication settings
+.
+Limit application credential lifetime
+,
+move application sign-ins away from stored secrets
+, and remove unused applications after owner confirmation. Reduce opportunities for exposed application credentials and unnecessary permissions to become persistent access paths in ARTEX-related attacks.
+What to do if you’ve been compromised
+If you see signs of compromise, assume the threat is still active and act quickly. Every hour an AI-driven intrusion stays in your environment increases the risk of further movement and exploitation. Containment and recovery operations can disrupt business operations. Be sure to consult subject matter experts and decide on them with your IT, security and business leaders, and have experienced responders or IT experts carry them out.
+The Microsoft Detection and Response Team (DART) details containment and recovery operation guidelines against agentic intrusions in this article. The overview stresses the following:
+Cut access to actively exploited infrastructure first. Isolation remains effective in slowing and preventing further movement. For AI-driven intrusions the one major change is the mass targeting of the Application Plane. For any compromised or high-risk app, user sign-in, app registration, token management, and rotation of client secrets becomes vital in mitigating impact and persistence. If hosts are impacted by the recent ASP.NET and IIS vulnerabilities rotate machine keys and application secrets. Attackers with stolen machine keys may retain access even after security updates are applied.
+Take back control of identity. Make sure your break-glass accounts are secured with phishing-resistant keys. Enforce Conditional Access: strong MFA for admins, and block legacy authentication and risky sign-ins. Then revoke all user sessions and reset passwords for every administrative role holder.
+Close the doors attackers leave open. Review who has access at the tenant root and billing scopes, and in Azure Key Vault, Storage, Bastion, Arc and Intune. Remove anything you don’t recognize.
+Act now
+AI has changed how fast an attack can unfold, and the organizations best prepared to defend against these attacks are the ones that act before they are targeted. The steps above are within reach this week: update exposed servers, harden identities, and put AI to work on your own defenses.
+Get started with Microsoft Perception in your Defender portal and visit
+Secure Now
+for the latest security guidance and resources.
